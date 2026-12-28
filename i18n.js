@@ -1,6 +1,8 @@
 // Texte aus Localizable.xcstrings (Schlüssel = englischer Originaltext).
 const STRINGS = {
  "en": {
+  "%lld of 7": "%lld of 7",
+  "Next round": "Next round",
   "What shall we play?": "What shall we play?",
   "%@ leads": "%@ leads",
   "%@ lead": "%@ lead",
@@ -115,6 +117,8 @@ const STRINGS = {
   "The file could not be saved.": "The file could not be saved."
  },
  "de": {
+  "%lld of 7": "%lld von 7",
+  "Next round": "Nächste Runde",
   "What shall we play?": "Was spielen wir?",
   "%@ leads": "%@ führt",
   "%@ lead": "%@ führen",

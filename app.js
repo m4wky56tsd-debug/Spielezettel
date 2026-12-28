@@ -117,8 +117,8 @@ const page = ({ title, left = '', right = '', body, aside = '', foot = '', cls =
   fab: !!foot,
 });
 const backBtn = () => roundBtn('back', 'left', T('Back'));
-const sheetPage = ({ title, left = '<span></span>', right = '', body, half }) => ({
-  html: `<div class="sheet-bar">${left}<h1>${title}</h1>${right}</div><div class="sheet-body">${body}</div>`, half,
+const sheetPage = ({ title, left = '<span></span>', right = '', body, foot = '', half }) => ({
+  html: `<div class="sheet-bar">${left}<h1>${title}</h1>${right}</div><div class="sheet-body ${foot ? "fit" : ""}">${body}</div>${foot ? `<div class="sheet-foot">${foot}</div>` : ""}`, half,
 });
 const cancelBtn = () => button('closeSheet', '', '', T('Cancel'));
 const doneBtn = () => button('closeSheet', '', 'save', T('Done'));
@@ -178,7 +178,8 @@ const nextBtn = (action, g, id) => {
 };
 
 // ---------- WhatsApp ----------
-const shareLink = text => `<a class="main-btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${icon('chat')}${T('Send via WhatsApp')}</a>`;
+// Kleines Symbol oben neben der Runde
+const shareBtn = text => `<a class="round-btn wa-btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}" aria-label="${T('Send via WhatsApp')}" title="${T('Send via WhatsApp')}">${icon('chat')}</a>`;
 const day = value => new Date(value).toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const names = players => list(players.map(p => p.name));
 
@@ -193,6 +194,10 @@ function quandoShareText(g) {
   return [`🎴 *Quando* – ${day(Date.now())}`,
     quandoFinished(g) ? `🏆 ${names(quandoLeaders(g))}` : t('Score after %lld rounds', g.rounds.length), '',
     ...rows.map(x => `${1 + rows.filter(y => y.total < x.total).length}. ${x.p.name}: ${x.total}`)].join('\n');
+}
+function scoreShareText(g) {
+  return [`🎯 *${t(MODES[g.mode].title)}* – ${day(Date.now())}`, t('Score after %lld rounds', g.rounds.length), '',
+    ...standings(g).map(s => `${s.place}. ${s.player.name}: ${s.total}`)].join('\n');
 }
 function eveningShareText(e) {
   const mode = e.games[0].game.mode, leaders = eveningLeaders(e), wins = p => winsOf(e, p.id);
@@ -251,9 +256,9 @@ function flipPage() {
   }).join('');
   return page({
     title: T('Round %lld', n + 1),
-    left: roundBtn('flipMenu', 'more', T('Game')),
+    left: roundBtn('flipMenu', 'more', T('Game')), right: n ? shareBtn(flipShareText(g)) : '',
     body: winner + (done ? '' : tapHint(n + 1, g)) + group(T('Scores'), scores, `${T(editionOf(g.edition).title)}<br>${T('First to %lld – the round is always finished.', g.target)}`),
-    aside: n ? group(T('Rounds'), rounds) + shareLink(flipShareText(g)) : noRounds(),
+    aside: n ? group(T('Rounds'), rounds) : noRounds(),
     foot: closeRoundFab(g),
   });
 }
@@ -283,31 +288,31 @@ function handEditor(s, g, p, entry) {
   const tile = (set, value, label, on, kind, attrs = '') => button('card', `${set}:${value}`, 'pcard num ' + kind,
     `<span class="fig l${String(label).length}">${label}</span><span class="word">${typeof label === 'number' ? CARD_WORDS[lang][label] : 'Flip 7'}</span>`,
     `${typeof label === 'number' ? `style="--n:${CARD_COLORS[label]}"` : ''} aria-label="${T('Card %@', label)}" ${pressed(on)} ${attrs}`);
-  const tiles = html => `<div class="pad"><div class="cards">${html}</div></div>`;
+  const tiles = (html, cls = '') => `<div class="pad"><div class="cards tight ${cls}">${html}</div></div>`;
   const status = manual ? '' : h.busted ? `<p class="b c-red">${T('BUST')}</p>`
     : isFlip7(h) ? `<p class="b c-green">${T('FLIP 7! +15')}</p>`
-    : `<p class="muted">${T('%lld of 7 number cards', flip7Count(h))}</p>`;
-  let body = group('', `<div class="pad center"><div class="huge num" id="score">${manual ? entry.manual : handScore(h, ed)}</div>${status}</div>
-    <div class="pad">${seg('manual', [['0', T('Cards')], ['1', T('Type Score')]], manual ? '1' : '0')}</div>`);
+    : `<p class="muted">${T('%lld of 7', flip7Count(h))}</p>`;
+  let body = group('', `<div class="hand-head"><span class="huge num" id="score">${manual ? entry.manual : handScore(h, ed)}</span><span class="grow small">${status}</span>
+    ${seg('manual', [['0', T('Cards')], ['1', T('Points')]], manual ? '1' : '0')}</div>` + (manual ? '' : toggle('busted', '', h.busted, T('Busted'), '#C92A2A')),
+    ed.brutal && !manual ? T('Brutal mode: minus cards given to a busted player still count.') : '');
   if (manual) {
     const text = ui.sheet.text ?? String(entry.manual);
     body += group(T('Score'), `<div><input class="points wide num ${parsePoints(text) === null ? 'bad' : ''}" id="manual" data-i="manualText" value="${esc(text)}" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="${T('Points')}">
       ${button('sign', 'manual', 'sign', '±', `aria-label="${T('Change sign')}"`)}</div>`);
   } else {
     const wrapped = wrappedOf(h);
-    body += group('', toggle('busted', '', h.busted, T('Busted'), '#C92A2A'),
-      ed.brutal ? T('Brutal mode: minus cards given to a busted player still count.') : '');
-    body += group(T('Number Cards'), tiles(ed.numbers.map(n => tile('numbers', n, n, h.numbers.includes(n), '')).join(''))
+    body += group(T('Number Cards'), tiles(ed.numbers.map(n => tile('numbers', n, n, h.numbers.includes(n), '')).join(''), ed.gifts || ed.vengeance ? '' : 'numbers')
       + (ed.vengeance && h.numbers.includes(13) ? toggle('second13', '', h.secondThirteen, T('Second 13 (with Lucky 13)')) : ''),
       ed.vengeance ? T('The 0 makes the round worth 0 – only a Flip 7 still scores 15.') : '');
     body += group(T('Modifiers'), tiles([2, 4, 6, 8, 10].map(n => ed.vengeance
       ? tile('minus', n, '−' + n, h.minus.includes(n), 'minus') : tile('plus', n, '+' + n, h.plus.includes(n), 'plus')).join('')
-      + (ed.vengeance ? tile('divideByTwo', '', '÷2', h.divideByTwo, 'minus') : tile('timesTwo', '', '×2', h.timesTwo, 'plus'))));
+      + (ed.vengeance ? tile('divideByTwo', '', '÷2', h.divideByTwo, 'minus') : tile('timesTwo', '', '×2', h.timesTwo, 'plus'))
+      // Die Geschenkkarte liegt mit in der Reihe, damit alles auf eine Handyseite passt.
+      + (ed.gifts ? button('card', 'giftCard:', 'pcard num plus giftcard', `<span class="fig">${icon('gift')}</span><span class="word">+10</span>`, `aria-label="${T('Gift Card (+10)')}" title="${T('Gift Card (+10)')}" ${pressed(h.giftCard)}`) : ''), 'mods'));
     if (ed.gifts) body += group(T('Gifts'), (h.numbers.length
       ? tiles([...h.numbers].sort((a, b) => a - b).map(n => tile('wrapped', n, n, wrapped.includes(n), 'gift',
-        !wrapped.includes(n) && wrapped.length >= MAX_GIFT_WRAPS ? 'disabled' : '')).join(''))
-      : `<div class="muted">${T('Choose number cards first.')}</div>`)
-      + toggle('giftCard', '', h.giftCard, icon('gift') + ' ' + T('Gift Card (+10)')),
+        !wrapped.includes(n) && wrapped.length >= MAX_GIFT_WRAPS ? 'disabled' : '')).join(''), 'gifts')
+      : `<div class="muted">${T('Choose number cards first.')}</div>`),
       T('Gift Wrap: tap a number you hold a second time under a Gift Wrap – both cards score and count toward Flip 7.'));
     if (ed.brutal && isFlip7(h)) body += group(T('Flip 7 bonus'), `<div><select class="full" data-i="penalty" aria-label="${T('Flip 7 bonus')}">
       <option value="">${T('+15 for %@', p.name)}</option>${g.players.filter(o => o.id !== p.id).map(o =>
@@ -315,7 +320,7 @@ function handEditor(s, g, p, entry) {
       T('Brutal mode: keep the 15 points or take them from another player.'));
   }
   return s.quick
-    ? sheetPage({ title: esc(p.name), left: cancelBtn(), right: saveBtn('saveHand'), body: body + nextBtn('nextHand', { ...g, draft: s.round }, p.id) })
+    ? sheetPage({ title: esc(p.name), left: cancelBtn(), right: saveBtn('saveHand'), body, foot: nextBtn('nextHand', { ...g, draft: s.round }, p.id) })
     : sheetPage({ title: esc(p.name), left: button('sheetBack', '', 'back', icon('left') + T('Back')), body });
 }
 
@@ -329,8 +334,8 @@ const flipStatus = (g, finished, leaders) => !g ? '' : finished(g) ? t('Finished
 /** status: Text zum laufenden Spiel, leer ohne Spiel */
 const GAMES = {
   flip: { icon: 'cards', title: 'Flip 7', color: '#0F7788', sub: 'Collect number cards without a duplicate', status: () => flipStatus(db.flip, flipFinished, flipLeaders) },
-  quando: { icon: 'clock', title: 'Quando', color: '#7A3DB8', sub: 'Few cards, low numbers – and knock in time', status: () => flipStatus(db.quando, quandoFinished, quandoLeaders) },
-  jule: { icon: 'dice', title: 'Jule / Schocken', short: 'Jule', color: '#B0580F', sub: 'Dice game with beer mats and rounds of beer', status: () => {
+  quando: { icon: 'clock', title: 'Quando', color: '#DB4A0C', sub: 'Few cards, low numbers – and knock in time', status: () => flipStatus(db.quando, quandoFinished, quandoLeaders) },
+  jule: { icon: 'dice', title: 'Jule / Schocken', short: 'Jule', color: '#8A5A2B', sub: 'Dice game with beer mats and rounds of beer', status: () => {
     const s = db.jule;
     return s ? t({ firstHalf: 'First Half', secondHalf: 'Second Half', finale: 'Finale', finished: 'Game finished' }[s.game.phase]) + ' · ' + t('%lld games played', Jule.played(s)) : '';
   } },
@@ -349,6 +354,26 @@ function homePage() {
 }
 
 // ---------- Quando ----------
+// Eigene Zeichnung in den Farbpaaren des Originals: [Zahl, Klecks, Grund]
+const QUANDO_COLORS = [['#D8121A', '#8A9FB0', '#C3CCDC'], ['#1590D4', '#F08A1C', '#F9CB7E'], ['#4FA822', '#7355AC', '#AD9AD6'], ['#D8186B', '#12AEC4', '#86DEE6'], ['#F7BC22', '#3F6FC0', '#8FB2E4'],
+  ['#6B1E86', '#98C91C', '#CBE892'], ['#1463B8', '#E3B71A', '#F3DF80'], ['#15953F', '#7B35A3', '#BE97D2'], ['#0E8A94', '#DE4C45', '#F29C93'], ['#7A2A9A', '#2A9D9A', '#8BD0CB'], ['#DD3A14', '#1B62C8', '#4BA9E8']];
+/** Farbklecks mit unregelmäßigem Rand, als weich verbundener Linienzug */
+const SPLAT = (() => {
+  const r = [1, .84, 1.08, .88, 1.02, .8, 1.1, .9, 1.04, .82, 1, .87, 1.12, .84, 1.03, .9, 1.08, .81, 1.02, .88, 1.1, .85, 1, .9, 1.06, .83];
+  const at = i => { const a = i / r.length * 2 * Math.PI, k = r[i % r.length]; return [50 + 33 * k * Math.cos(a), 70 + 48 * k * Math.sin(a)]; };
+  const mid = i => { const [a, b] = [at(i), at(i + 1)]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  const f = p => p.map(v => v.toFixed(1)).join(' ');
+  return 'M' + f(mid(0)) + r.map((_, i) => `Q${f(at(i + 1))} ${f(mid(i + 1))}`).join('') + 'Z';
+})();
+const CONFETTI = 'M30 14l4 2-2 4-4-2zM52 11l3 3-3 3-3-3zM70 17l4-1 1 4-4 1zM12 38l4 1-1 4-4-1zM87 42l3 3-3 3-3-3zM11 98l4-1 1 4-4 1zM86 95l4 2-2 4-4-2zM30 122l3 3-3 3-3-3zM50 126l4-1 1 4-4 1zM71 121l4 2-2 4-4-2z';
+function quandoCardSVG(n) {
+  const [ink, splat, field] = QUANDO_COLORS[n], label = n === 6 || n === 9 ? n + '.' : n;
+  const corner = (x, y) => `<rect x="${x}" y="${y}" width="25" height="27" rx="7" fill="#fff"/>`;
+  const small = `<g fill="${ink}" font-size="19" text-anchor="middle"><text x="15" y="22">${label}</text><text x="85" y="22">${label}</text></g>`;
+  return `<svg viewBox="0 0 100 140" aria-hidden="true"><rect width="100" height="140" rx="10" fill="#fff"/><rect x="6" y="6" width="88" height="128" fill="${field}"/>
+    <path d="${CONFETTI}${SPLAT}" fill="${splat}"/>${corner(2, 2)}${corner(73, 2)}${corner(2, 111)}${corner(73, 111)}${small}<g transform="rotate(180 50 70)">${small}</g>
+    <text x="50" y="98" font-size="80" text-anchor="middle" fill="${ink}" stroke="#FBE9BC" stroke-width="8" stroke-linejoin="round" paint-order="stroke" ${n === 10 ? 'textLength="68" lengthAdjust="spacingAndGlyphs"' : ''}>${n}</text></svg>`;
+}
 const newQuandoEntry = () => ({ cards: [], manual: ui.quandoManual ? 0 : null });
 const parseHand = text => { const n = parsePoints(text); return n === null || n < 0 ? null : n; };
 function quandoPage() {
@@ -379,10 +404,12 @@ function quandoPage() {
   }).reverse().join('');
   return page({
     title: 'Quando',
-    left: roundBtn('quandoMenu', 'more', T('Game')),
+    left: roundBtn('quandoMenu', 'more', T('Game')), right: n ? shareBtn(quandoShareText(g)) : '',
     body: winner + (done ? '' : tapHint(n + 1, g)) + group(T('Scores'), scores, T('Ends at %lld points – the fewest points win.', g.target)),
-    aside: n ? group(T('Rounds'), rounds) + shareLink(quandoShareText(g)) : noRounds(),
-    foot: g.draft && !missingPlayers(g).length ? fab('askKnocker', 'check', T('Finish round %lld', n + 1)) : '',
+    aside: n ? group(T('Rounds'), rounds) : noRounds(),
+    foot: done ? '' : !g.draft ? fab('quandoNext', n ? 'right' : 'pencil', n ? T('Next round') : T('Score Round %lld', n + 1))
+      : missingPlayers(g).length ? fab('quandoNext', 'right', T('Next: %@', missingPlayers(g)[0].name))
+      : fab('askKnocker', 'check', T('Finish round %lld', n + 1)),
   });
 }
 function quandoSheet(s) {
@@ -400,20 +427,19 @@ function quandoSheet(s) {
 }
 function quandoEditor(s, g, p) {
   const e = s.round.entries[p.id] ?? newQuandoEntry(), manual = e.manual !== null, bad = manual && parseHand(s.text ?? String(e.manual)) === null;
-  const card = (action, value, n, attrs) => button(action, value, 'pcard q num', `<span class="fig l${String(n).length}">${n}</span><span class="word">${CARD_WORDS[lang][n]}</span>`, `style="--n:${CARD_COLORS[n]}" ${attrs}`);
-  let body = group('', `<div class="pad center"><div class="huge num" id="score">${quandoHand(e)}</div><p class="muted">${T('Sum of the hand')}</p></div>
-    <div class="pad">${seg('quandoManual', [['0', T('Cards')], ['1', T('Type Score')]], manual ? '1' : '0')}</div>`);
+  let body = group('', `<div class="hand-head"><span class="huge num" id="score">${quandoHand(e)}</span><span class="grow small muted">${T('Sum of the hand')}</span>
+    ${seg('quandoManual', [['0', T('Cards')], ['1', T('Points')]], manual ? '1' : '0')}</div>`);
   if (manual) body += group(T('Sum of the hand'), `<div><input class="points wide num ${bad ? 'bad' : ''}" id="hand" data-i="quandoText" value="${esc(s.text ?? (e.manual || ''))}" placeholder="0" inputmode="numeric" autocomplete="off" enterkeyhint="next" aria-label="${T('Sum of the hand')}"></div>`);
   else {
-    body += group(T('Cards in hand'), `<div class="pad"><div class="cards">${range(0, 10).map(n => {
+    body += group(T('Cards in hand'), `<div class="pad"><div class="cards six">${range(0, 10).map(n => {
       const count = e.cards.filter(c => c === n).length;
-      return card('quandoCard', n, n, `aria-label="${T('Card %@', n)}, ${count}×" data-n="${count}×" ${pressed(count)} ${count >= 10 ? 'disabled' : ''}`);
+      return button('quandoCard', n, 'pcard q', quandoCardSVG(n), `aria-label="${T('Card %@', n)}, ${count}×" data-n="${count}×" ${pressed(count)} ${count >= 10 ? 'disabled' : ''}`);
     }).join('')}</div></div>`, T('Each tap adds one card. Without cards the hand counts 0.'));
     if (e.cards.length) body += group(T('Chosen – tap to remove'), `<div class="pad"><div class="flow">${[...e.cards].sort((a, b) => a - b).map(n =>
-      button('quandoRemove', n, 'chip num', `${n}${icon('x')}`, `aria-label="${T('Remove %@', n)}"`)).join('')}</div></div>`);
+      button('quandoRemove', n, 'chip num qchip', `${n}${icon('x')}`, `style="background:${QUANDO_COLORS[n][1]}" aria-label="${T('Remove %@', n)}"`)).join('')}</div></div>`);
   }
   return s.quick
-    ? sheetPage({ title: esc(p.name), left: cancelBtn(), right: saveBtn('saveHandQ', !bad), body: body + nextBtn('nextHandQ', { ...g, draft: s.round }, p.id) })
+    ? sheetPage({ title: esc(p.name), left: cancelBtn(), right: saveBtn('saveHandQ', !bad), body, foot: nextBtn('nextHandQ', { ...g, draft: s.round }, p.id) })
     : sheetPage({ title: esc(p.name), left: button('sheetBack', '', 'back', icon('left') + T('Back')), body });
 }
 
@@ -436,7 +462,7 @@ function scorePage(mode) {
   if (top) {
     const evening = findEvening(top.evening), index = evening?.games.findIndex(g => g.id === top.game) ?? -1;
     if (top.game && index >= 0) return page({ title: T('Game %lld', index + 1), left: backBtn(), body: finishedGame(evening.games[index]) });
-    if (evening && !top.game) return page({ title: date(evening.startedAt, { day: 'numeric', month: 'short', year: 'numeric' }), left: backBtn(), body: eveningStats(evening) });
+    if (evening && !top.game) return page({ title: date(evening.startedAt, { day: 'numeric', month: 'short', year: 'numeric' }), left: backBtn(), right: shareBtn(eveningShareText(evening)), body: eveningStats(evening) });
     ui.nav[mode] = [];
   }
   const menu = roundBtn('scoreMenu', 'more', T('Game'));
@@ -444,7 +470,7 @@ function scorePage(mode) {
   if (s.game) return scoreBoard(s, info, menu);
 
   if (s.evening?.games.length) return page({
-    title: T(info.title), left: menu,
+    title: T(info.title), left: menu, right: shareBtn(eveningShareText(s.evening)),
     body: `<div class="stack">${summaryCard(s.evening.games.at(-1), T('Game %lld finished', s.evening.games.length))}</div>`,
     aside: `<div class="stack"><h2>${T('Evening Statistics')}</h2>${eveningStats(s.evening)}</div>`,
     foot: fab('scoreRematch', 'redo', T('Rematch (same players)')),
@@ -479,7 +505,7 @@ function scoreBoard(s, info, menu) {
       + roundBtn('finishGame', 'flag', T('Finish Game'), n ? '' : 'disabled'),
     body: `<div class="stack"><div class="card row"><div class="grow"><div class="big">${T('Round %lld', n + 1)}</div>
         <div class="muted small">${T('Game %lld of the evening', (s.evening?.games.length ?? 0) + 1)}</div></div>
-        ${g.chefDepp ? `<span class="small b c-yellow">${icon('crown')} ${T('Boss & Dunce')}</span>` : ''}</div>
+        ${g.chefDepp ? `<span class="small b c-yellow">${icon('crown')} ${T('Boss & Dunce')}</span>` : ''}${n ? shareBtn(scoreShareText(g)) : ''}</div>
       ${tapHint(n + 1, g)}${cards}</div>`,
     aside: n ? `<div class="card"><h3>${T('Rounds')}</h3><div class="lines">${rounds}</div></div>` : noRounds(),
     foot: closeRoundFab(g),
@@ -509,7 +535,7 @@ function eveningStats(e) {
     <div class="card"><h3>${T('Games won')}</h3><div class="lines">${eveningPlayers(e).sort((a, b) => wins(b) - wins(a)).map(p =>
       `<div class="row"><span class="grow name">${esc(p.name)}</span><span style="flex:none">${icon('trophy', 'c-yellow').repeat(Math.min(wins(p), 8))}</span><span class="b num">${wins(p)}</span></div>`).join('')}</div></div>
     <div class="card"><h3>${T('Games')}</h3><div class="lines">${e.games.map((f, i) => button('openGame', `${e.id}:${f.id}`, 'row', `<span class="lead">${T('Game %lld', i + 1)}</span>
-      <span class="grow name">${icon('crown', 'c-yellow')} ${nameList(winnersOf(f))}</span><span class="small muted">${T('%lld rounds', f.game.rounds.length)}</span>${icon('right', 'muted')}`, 'style="width:100%"')).reverse().join('')}</div></div>${shareLink(eveningShareText(e))}</div>`;
+      <span class="grow name">${icon('crown', 'c-yellow')} ${nameList(winnersOf(f))}</span><span class="small muted">${T('%lld rounds', f.game.rounds.length)}</span>${icon('right', 'muted')}`, 'style="width:100%"')).reverse().join('')}</div></div></div>`;
 }
 
 /** Leeres Feld = 0, ungültig = null */
@@ -566,7 +592,7 @@ function statsSheet(s) {
   const e = store().evening, index = e.games.findIndex(g => g.id === s.sub);
   return index >= 0
     ? sheetPage({ title: T('Game %lld', index + 1), left: button('sheetBack', '', 'back', icon('left') + T('Back')), right: doneBtn(), body: finishedGame(e.games[index]) })
-    : sheetPage({ title: T('Evening Statistics'), right: doneBtn(), body: eveningStats(e) });
+    : sheetPage({ title: T('Evening Statistics'), left: shareBtn(eveningShareText(e)), right: doneBtn(), body: eveningStats(e) });
 }
 
 // ---------- Jule ----------
@@ -657,7 +683,7 @@ function julePage() {
   return page({
     title: T(VARIANTS.find(v => v.id === s.variant).title),
     left: roundBtn('juleMenu', 'more', T('Game')),
-    right: roundBtn('juleStats', 'chart', T('Evening Statistics'), '', open ? `<span class="dot num">${open}</span>` : '')
+    right: (Jule.played(s) ? shareBtn(juleShareText(s)) : '') + roundBtn('juleStats', 'chart', T('Evening Statistics'), '', open ? `<span class="dot num">${open}</span>` : '')
       + roundBtn('juleUndo', 'undo', T('Undo'), s.history.length ? '' : 'disabled'),
     cls: 'jule', body: potCard,
     aside: `<div class="players">${cards}</div><p class="small muted" style="padding:14px 4px 0">${T('Tap the player who receives beer mats – they come from the stack first; once it is empty you choose who gives them. Whoever holds all beer mats loses the half. Tap a shot glass once it has been drunk.')}</p>`,
@@ -771,14 +797,14 @@ let justGiven = null; // Bierrunde, deren Glas sich gerade leert
 function juleStatsSheet() {
   const s = db.jule, tile = (n, title, i, color) => `<div class="card grow"><span class="${color}">${icon(i)}</span><div class="big num">${n}</div><div class="small muted">${T(title)}</div></div>`;
   return sheetPage({
-    title: T('Evening Statistics'), right: doneBtn(),
+    title: T('Evening Statistics'), left: shareBtn(juleShareText(s)), right: doneBtn(),
     body: `<div class="stack"><div class="row" style="align-items:stretch">${tile(Jule.played(s), 'Games played', 'dice', 'c-accent')}${tile(Jule.openBeers(s), 'Rounds still open', 'mug', 'c-orange')}</div>
       ${[...s.players].sort((a, b) => Jule.lost(s, a.id) - Jule.lost(s, b.id)).map(p => {
         const lost = Jule.lost(s, p.id), beers = s.beers.filter(b => b.loser === p.id);
         return `<div class="card stack" style="gap:10px"><div class="flow"><span class="b name grow">${esc(p.name)}</span><span class="small b c-green">${icon('trophy')} ${T('Won: %lld', Jule.played(s) - lost)}</span><span class="small b c-red">${icon('flagFill')} ${T('Lost: %lld', lost)}</span></div>
           ${beers.length ? `<div class="flow">${beers.map(b => button('beer', b.id, `beer ${b.given ? 'given' : ''} ${b.id === justGiven ? 'pour' : ''}`, beerSVG, `aria-label="${T(b.given ? 'Round of beer given' : 'Round of beer open')}" title="${T('Tap to change')}"`)).join('')}</div>` : `<p class="small muted">${T('No rounds of beer owed')}</p>`}</div>`;
       }).join('')}
-      <p class="small muted" style="padding:0 4px">${T('Every lost game costs a round of beer. Tap a beer glass once the round has been given.')}</p>${shareLink(juleShareText(s))}</div>`,
+      <p class="small muted" style="padding:0 4px">${T('Every lost game costs a round of beer. Tap a beer glass once the round has been given.')}</p></div>`,
   });
 }
 
@@ -1021,7 +1047,7 @@ const ACTIONS = {
   },
   card(v) {
     const h = editEntry().hand, [set, raw] = v.split(':'), n = Number(raw);
-    if (set === 'timesTwo' || set === 'divideByTwo') h[set] = !h[set];
+    if (set === 'timesTwo' || set === 'divideByTwo' || set === 'giftCard') h[set] = !h[set];
     else if (set === 'wrapped') { h.wrapped = wrappedOf(h); flipIn(h.wrapped, n); }
     else flipIn(h[set], n);
     if (!h.numbers.includes(13)) h.secondThirteen = false;
@@ -1042,7 +1068,10 @@ const ACTIONS = {
       [t('New Game'), 'plus', () => confirmThen(t('Start a new game? The current scores will be lost.'), t('New Game'), () => { db.quando = null; save('quando'); render(); }), true]]);
   },
   quandoRematch() { db.quando.rounds = []; db.quando.draft = null; save('quando'); render(); },
+  quandoNext() { ACTIONS.quandoHand(missingPlayers(db.quando)[0].id); },
   quandoHand(v) {
+    // Sind alle eingetragen, gehört der Tipp schon zur nächsten Runde.
+    if (db.quando.draft && !missingPlayers(db.quando).length) return ACTIONS.askKnocker(v);
     openSheet({ type: 'quando', quick: true, sub: v, round: clone(db.quando.draft ?? { id: uid(), entries: {}, knocker: null }) });
     $('#hand')?.focus();
   },
@@ -1071,8 +1100,11 @@ const ACTIONS = {
   },
   nextHandQ() { ACTIONS.saveHandQ('', true); },
   /** Erst mit der Antwort steht die Wertung fest; „Abbrechen“ lässt die Runde offen. */
-  askKnocker() {
-    const g = db.quando, finish = id => { g.draft.knocker = id; commitDraft(g); save('quando'); render(); };
+  askKnocker(next) {
+    const g = db.quando, finish = id => {
+      g.draft.knocker = id; commitDraft(g); save('quando'); render();
+      if (next && !quandoFinished(g)) ACTIONS.quandoHand(next);
+    };
     menu([...g.players.map(p => [`${p.name} (${quandoHand(g.draft.entries[p.id])})`, 'person', () => finish(p.id)]),
       [t('Nobody (only zeros in hand)'), '', () => finish(null)]], t('Who knocked?'), t('5 penalty points if someone else has as few or fewer points.'));
   },
@@ -1314,7 +1346,6 @@ const INPUTS = {
   },
   busted(e) { editEntry().hand.busted = e.checked; render(); },
   second13(e) { editEntry().hand.secondThirteen = e.checked; render(); },
-  giftCard(e) { editEntry().hand.giftCard = e.checked; render(); },
   penalty(e) { editEntry().hand.penaltyTarget = e.value || null; render(); },
   chefDepp(e) { setSetting('chefDepp', e.checked); },
   setting(e, v) { setSetting(v, e.value); },
