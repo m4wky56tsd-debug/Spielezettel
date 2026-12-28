@@ -540,19 +540,31 @@ function scorePage(mode) {
   });
 }
 
+const moved = m => m ? `<span class="b ${m > 0 ? 'c-green' : 'c-red'}" role="img" aria-label="${T(m > 0 ? 'Up %lld places' : 'Down %lld places', Math.abs(m))}">${icon(m > 0 ? 'arrowUp' : 'arrowDown')}${Math.abs(m)}</span>` : '';
+/** Chef & Depp: oben groß die letzte Runde (wer gibt?), darunter die Summen, dann die einzelnen Runden. */
+function titleBoard(g, titles, last) {
+  const n = g.rounds.length, points = p => last.points[p.id] ?? 0;
+  const latest = [...g.players].sort((a, b) => points(a) - points(b)).map(p => button('scoreOne', p.id, `last-row ${titles[p.id] ?? ''}`,
+    `${place(points(p))}<span class="grow name">${esc(p.name)}</span>${titles[p.id] ? badge(titles[p.id]) : ''}`)).join('');
+  const totals = standings(g).map(({ player: p, total, place: pl, movement: m }) => button('scoreOne', p.id, '',
+    `${place(pl, true)}<span class="grow name b">${esc(p.name)}</span><span class="small muted">${moved(m)}</span>${openChip(g.draft?.points[p.id], true)}<span class="big num total">${total}</span>`, `data-flip="${p.id}"`)).join('');
+  return `<section class="card last-round"><div class="row"><h2 class="grow">${T('Last round')}</h2><span class="small muted">${T('Round %lld', n)}</span></div>${latest}</section>
+    ${tapHint(n + 1, g)}${group(T('Total points'), totals)}`;
+}
+
 function scoreBoard(s, info, menu) {
   const g = s.game, n = g.rounds.length, last = g.rounds.at(-1), titles = last ? roundTitles(g, last) : {};
   const cards = standings(g).map(({ player: p, total, place: pl, movement: m }) => button('scoreOne', p.id, 'card row', `${place(pl)}
     <div class="grow"><div class="flow"><span class="b name">${esc(p.name)}</span>${titles[p.id] ? badge(titles[p.id]) : ''}</div>
       <div class="flow small muted">${last ? `<span>${T(g.chefDepp ? 'Last round: place %lld' : 'Last round: %lld', last.points[p.id] ?? 0)}</span>` : ''}
-      ${m ? `<span class="b ${m > 0 ? 'c-green' : 'c-red'}" role="img" aria-label="${T(m > 0 ? 'Up %lld places' : 'Down %lld places', Math.abs(m))}">${icon(m > 0 ? 'arrowUp' : 'arrowDown')}${Math.abs(m)}</span>` : ''}</div></div>
+      ${moved(m)}</div></div>
     ${openChip(g.draft?.points[p.id], g.chefDepp)}<span class="big num">${total}</span>`, `data-flip="${p.id}"`)).join('');
   const rounds = g.rounds.map((r, i) => button('editScore', r.id, 'round-row',
     `<span class="lead">${T('Round %lld', i + 1)}</span>${roundResults(g, r)}${icon('pencil', 'muted')}`)).reverse().join('');
   return page({
     title: T(info.title), left: menu,
-    right: s.evening?.games.length ? roundBtn('scoreStats', 'chart', T('Evening Statistics')) : '',
-    body: `<div class="stack"><div class="card row"><div class="grow"><div class="big">${T('Round %lld', n + 1)}</div>
+    right: (s.evening?.games.length ? roundBtn('scoreStats', 'chart', T('Evening Statistics')) : '') + (g.chefDepp && n ? shareBtn(scoreShareText(g)) : ''),
+    body: g.chefDepp && n ? titleBoard(g, titles, last) : `<div class="stack"><div class="card row"><div class="grow"><div class="big">${T('Round %lld', n + 1)}</div>
         <div class="muted small">${T('Game %lld of the evening', (s.evening?.games.length ?? 0) + 1)}</div></div>
         ${g.chefDepp ? `<span class="small b c-yellow">${icon('crown')} ${T('Boss & Dunce')}</span>` : ''}${n ? shareBtn(scoreShareText(g)) : ''}</div>
       ${tapHint(n + 1, g)}${cards}</div>`,

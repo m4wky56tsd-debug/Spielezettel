@@ -1,6 +1,8 @@
 // Texte aus Localizable.xcstrings (Schlüssel = englischer Originaltext).
 const STRINGS = {
  "en": {
+  "Total points": "Total points",
+  "Last round": "Last round",
   "Final score": "Final score",
   "Final table": "Final table",
   "All rounds": "All rounds",
@@ -130,6 +132,8 @@ const STRINGS = {
   "The file could not be saved.": "The file could not be saved."
  },
  "de": {
+  "Total points": "Gesamtpunkte",
+  "Last round": "Letzte Runde",
   "Final score": "Endstand",
   "Final table": "Endtabelle",
   "All rounds": "Alle Runden",
