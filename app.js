@@ -2,7 +2,7 @@
 // Knöpfe tragen data-a="aktion" data-v="wert", Eingabefelder data-i="aktion".
 
 // ---------- Zustand und Speicher ----------
-const DEFAULT_SETTINGS = { language: 'system', entryMode: 'throws', sound: 'tone', tone: 'fanfare', fileName: '', chefDepp: false, matGlass: 'mug', matPrint: 'red', matPaper: 'cream' };
+const DEFAULT_SETTINGS = { language: 'system', entryMode: 'throws', sound: 'tone', tone: 'fanfare', fileName: '', chefDepp: false, matGlass: 'mug', matPrint: 'red', matPaper: 'cream', appColor: 'green' };
 const read = (key, fallback, area = 'localStorage') => {
   try { return JSON.parse(window[area].getItem('notizblock.' + key)) ?? fallback; } catch { return fallback; }
 };
@@ -98,10 +98,13 @@ const nameList = players => esc(list(players.map(p => p.name)));
 const badge = title => `<span class="badge ${title}">${icon(TITLES[title].icon)}${T(TITLES[title].label)}</span>`;
 const place = (n, small) => `<span class="place num p${n} ${small ? 's' : ''}" aria-label="${T('Place %lld', n)}">${n}</span>`;
 const fab = (action, iconName, label) => button(action, '', 'main-btn fab', icon(iconName) + label);
+const noRounds = () => `<div class="wide-only">${group(T('Rounds'), `<div class="muted">${T('Finished rounds appear here.')}</div>`)}</div>`;
 const date = (value, options) => esc(new Date(value).toLocaleString(lang, options));
 
-const page = ({ title, left = '', right = '', body, foot = '' }) => ({
-  html: `<header class="top"><div class="bar">${left}<h1>${title}</h1>${right}</div></header><div class="content">${body}</div>${foot}`,
+// aside: zweite Spalte auf iPad und Mac, auf dem Handy steht sie darunter
+const page = ({ title, left = '', right = '', body, aside = '', foot = '', cls = '' }) => ({
+  html: `<header class="top"><div class="bar">${left}<h1>${title}</h1>${right}</div></header><div class="content ${cls}"><div class="col">${body}</div>${aside ? `<div class="col">${aside}</div>` : ""}</div>${foot}`,
+  wide: !!aside,
   fab: !!foot,
 });
 const backBtn = () => roundBtn('back', 'left', T('Back'));
@@ -206,8 +209,8 @@ function flipPage() {
   if (!g) return page({
     title: T('New Flip 7 Game'),
     body: group(T('Edition'), choice('edition', EDITIONS, ui.edition))
-      + group(T('Winning score'), stepper('target', T('%lld points', ui.target), ui.target, 50, 1000))
-      + playersSection() + startBtn('startFlip'),
+      + group(T('Winning score'), stepper('target', T('%lld points', ui.target), ui.target, 50, 1000)),
+    aside: playersSection() + startBtn('startFlip'),
   });
 
   const totals = Object.fromEntries(g.players.map(p => [p.id, flipTotal(g, p.id)]));
@@ -234,8 +237,8 @@ function flipPage() {
   return page({
     title: T('Round %lld', n + 1),
     left: roundBtn('flipMenu', 'more', T('Game')),
-    body: winner + (done ? '' : tapHint(n + 1, g)) + group(T('Scores'), scores, `${T(editionOf(g.edition).title)}<br>${T('First to %lld – the round is always finished.', g.target)}`)
-      + (n ? group(T('Rounds'), rounds) + shareLink(flipShareText(g)) : ''),
+    body: winner + (done ? '' : tapHint(n + 1, g)) + group(T('Scores'), scores, `${T(editionOf(g.edition).title)}<br>${T('First to %lld – the round is always finished.', g.target)}`),
+    aside: n ? group(T('Rounds'), rounds) + shareLink(flipShareText(g)) : noRounds(),
     foot: closeRoundFab(g),
   });
 }
@@ -330,8 +333,8 @@ function scorePage(mode) {
 
   if (s.evening?.games.length) return page({
     title: T(info.title), left: menu,
-    body: `<div class="stack">${summaryCard(s.evening.games.at(-1), T('Game %lld finished', s.evening.games.length))}
-      <h2>${T('Evening Statistics')}</h2>${eveningStats(s.evening)}</div>`,
+    body: `<div class="stack">${summaryCard(s.evening.games.at(-1), T('Game %lld finished', s.evening.games.length))}</div>`,
+    aside: `<div class="stack"><h2>${T('Evening Statistics')}</h2>${eveningStats(s.evening)}</div>`,
     foot: fab('scoreRematch', 'redo', T('Rematch (same players)')),
   });
 
@@ -340,8 +343,8 @@ function scorePage(mode) {
     body: group('', `<div>${icon(info.icon, 'c-accent')}<span>${T(info.title)}<span class="sub">${T(info.sub)}</span></span></div>`,
       T("Each round, the points are added to every player's total."))
       + (mode === 'lowest' ? group('', toggle('chefDepp', '', db.settings.chefDepp, icon('crownLine') + ' ' + T('Boss & Dunce')),
-        T('Each round you only enter the places: 1st place = Boss, 2nd = Vice Boss, last = Dunce, second to last = Vice Dunce. The place counts as points.')) : '')
-      + playersSection() + startBtn('startScore')
+        T('Each round you only enter the places: 1st place = Boss, 2nd = Vice Boss, last = Dunce, second to last = Vice Dunce. The place counts as points.')) : ''),
+    aside: playersSection() + startBtn('startScore')
       + (s.archive.length ? '<br>' + group(T('Past Evenings'), s.archive.map(e => `<div>${button('openEvening', e.id, 'grow',
         `<span class="b">${date(e.startedAt, { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' })}</span>
          <span class="sub">${T('%lld games', e.games.length)} · ${icon('trophy', 'c-yellow')} ${nameList(eveningLeaders(e))}</span>`)}
@@ -365,7 +368,8 @@ function scoreBoard(s, info, menu) {
     body: `<div class="stack"><div class="card row"><div class="grow"><div class="big">${T('Round %lld', n + 1)}</div>
         <div class="muted small">${T('Game %lld of the evening', (s.evening?.games.length ?? 0) + 1)}</div></div>
         ${g.chefDepp ? `<span class="small b c-yellow">${icon('crown')} ${T('Boss & Dunce')}</span>` : ''}</div>
-      ${tapHint(n + 1, g)}${cards}${n ? `<div class="card"><h3>${T('Rounds')}</h3><div class="lines">${rounds}</div></div>` : ''}</div>`,
+      ${tapHint(n + 1, g)}${cards}</div>`,
+    aside: n ? `<div class="card"><h3>${T('Rounds')}</h3><div class="lines">${rounds}</div></div>` : noRounds(),
     foot: closeRoundFab(g),
   });
 }
@@ -504,8 +508,8 @@ function julePage() {
   const s = db.jule;
   if (!s) return page({
     title: T('New Jule Game'),
-    body: group(T('Rules'), choice('variant', VARIANTS, ui.variant) + stepper('mats', T('Beer mats: %lld', ui.mats), ui.mats, 7, 30))
-      + playersSection() + startBtn('startJule'),
+    body: group(T('Rules'), choice('variant', VARIANTS, ui.variant) + stepper('mats', T('Beer mats: %lld', ui.mats), ui.mats, 7, 30)),
+    aside: playersSection() + startBtn('startJule'),
   });
   const g = s.game, finished = g.phase === 'finished', active = Jule.active(s), open = Jule.openBeers(s);
   const potCard = finished
@@ -530,7 +534,8 @@ function julePage() {
     left: roundBtn('juleMenu', 'more', T('Game')),
     right: roundBtn('juleStats', 'chart', T('Evening Statistics'), '', open ? `<span class="dot num">${open}</span>` : '')
       + roundBtn('juleUndo', 'undo', T('Undo'), s.history.length ? '' : 'disabled'),
-    body: `<div class="stack">${potCard}${cards}<p class="small muted" style="padding:0 4px">${T('Tap the player who receives beer mats – they come from the stack first; once it is empty you choose who gives them. Whoever holds all beer mats loses the half. Tap a shot glass once it has been drunk.')}</p></div>`,
+    cls: 'jule', body: potCard,
+    aside: `<div class="players">${cards}</div><p class="small muted" style="padding:14px 4px 0">${T('Tap the player who receives beer mats – they come from the stack first; once it is empty you choose who gives them. Whoever holds all beer mats loses the half. Tap a shot glass once it has been drunk.')}</p>`,
     foot: finished ? '' : fab('juleRound', 'dice', T('Record Throw Round')),
   });
 }
@@ -653,6 +658,26 @@ function juleStatsSheet() {
 }
 
 // ---------- Einstellungen ----------
+// Grundfarbe der App: [Kopf dunkel, Kopf hell, Akzent im hellen, Akzent im dunklen Modus]
+const APP_COLORS = {
+  green: ['#0B4233', '#17785B', '#0F7355', '#4FD1A5'],
+  teal: ['#083F4A', '#0F7788', '#0B6A79', '#5FD3E0'],
+  blue: ['#0E2F63', '#2263BD', '#1D5BB5', '#8AB8FF'],
+  purple: ['#36165C', '#7A3DB8', '#7434AB', '#D0A3FF'],
+  pink: ['#5C1038', '#B8306F', '#AE2467', '#FF9BC6'],
+  red: ['#5E1212', '#B53A30', '#AE2A22', '#FF9A92'],
+  orange: ['#5F2A05', '#B0580F', '#A34A00', '#FFB066'],
+  graphite: ['#1D242B', '#4B5863', '#3F4A54', '#C3CDD6'],
+};
+const APP_COLOR_NAMES = { green: 'Green', teal: 'Teal', blue: 'Blue', purple: 'Purple', pink: 'Pink', red: 'Red', orange: 'Orange', graphite: 'Graphite' };
+function applyAppColor() {
+  const [deep, mid, light, dark] = APP_COLORS[db.settings.appColor] ?? APP_COLORS.green, style = document.documentElement.style;
+  style.setProperty('--deep', deep);
+  style.setProperty('--mid', mid);
+  style.setProperty('--accent', `light-dark(${light},${dark})`);
+  $('meta[name=theme-color]')?.setAttribute('content', deep);
+}
+
 function settingsPage() {
   if (ui.nav.settings?.length) return page({ title: T('Sound'), left: backBtn(), body: soundSettings() });
   const s = db.settings, select = (action, current, options) => `<select data-i="setting" data-v="${action}" id="set-${action}">${options.map(([v, label]) =>
@@ -660,10 +685,12 @@ function settingsPage() {
   return page({
     title: T('Settings'),
     body: group(T('General settings'), `<label>${icon('globe', 'c-accent')}<span class="grow">${T('Language')}</span>${select('language', s.language, [['system', T('System Language')], ['en', 'English'], ['de', 'Deutsch']])}</label>`)
+      + group(T('App color'), `<div class="pad"><div class="swatches">${Object.entries(APP_COLORS).map(([id, c]) =>
+        button('appColor', id, 'swatch', s.appColor === id ? icon('check') : '', `style="background:linear-gradient(135deg,${c[0]},${c[1]});color:#fff" aria-label="${T(APP_COLOR_NAMES[id])}" title="${T(APP_COLOR_NAMES[id])}" ${pressed(s.appColor === id)}`)).join('')}</div></div>`)
       + group('Jule / Schocken', button('soundSettings', '', '', `${icon('speaker', 'c-accent')}<span class="grow">${T('Sound for Jule & Aus')}</span>${icon('right', 'muted')}`)
         + button('openDesign', '', '', `${icon('mug', 'c-accent')}<span class="grow">${T('Beer mat design')}</span>${mat('style="--s:32px;margin:0"')}${icon('right', 'muted')}`)
-        + `<label>${icon('pencil', 'c-accent')}<span class="grow">${T('Round entry')}</span>${select('entryMode', s.entryMode, [['throws', T('Throws')], ['mats', T('Beer mats only')]])}</label>`)
-      + group(T('Saved players'), db.names.length
+        + `<label>${icon('pencil', 'c-accent')}<span class="grow">${T('Round entry')}</span>${select('entryMode', s.entryMode, [['throws', T('Throws')], ['mats', T('Beer mats only')]])}</label>`),
+    aside: group(T('Saved players'), db.names.length
         ? sortedNames().map(n => `<div>${icon('person', 'c-accent')}<span class="grow name">${esc(n)}</span>${button('forgetName', n, 'x', icon('x'), `aria-label="${T('Remove %@', n)}"`)}</div>`).join('')
           + button('forgetAll', '', 'del', icon('trash') + T('Forget saved players'))
         : `<div class="muted">${T('Names are remembered as soon as a game starts.')}</div>`)
@@ -712,6 +739,7 @@ let shown = ''; // zuletzt gezeigte Seite, für Scrollposition und Animation
 const scrolls = {};
 function render() {
   setLanguage(db.settings.language);
+  applyAppColor();
   applyMatDesign();
   const active = document.activeElement;
   const focus = active?.id ? '#' + CSS.escape(active.id)
@@ -724,7 +752,8 @@ function render() {
   const p = PAGES[ui.tab](), el = $('#page');
   el.innerHTML = p.html;
   el.classList.toggle('has-fab', p.fab);
-  $('#tabs').innerHTML = TABS.map(([id, i, label]) => button('tab', id, '', `${icon(i)}<span>${T(label)}</span>`, id === ui.tab ? 'aria-current="page"' : '')).join('');
+  el.classList.toggle('wide', p.wide);
+  $('#tabs').innerHTML = `<div class="brand">${icon('dice')}<span>Spiele Notizblock</span></div>` + TABS.map(([id, i, label]) => button('tab', id, '', `${icon(i)}<span>${T(label)}</span>`, id === ui.tab ? 'aria-current="page"' : '')).join('');
   if (same) fly(before); else scrollTo(0, scrolls[key] ?? 0);
   shown = key;
 
@@ -1048,6 +1077,7 @@ const ACTIONS = {
   },
 
   openDesign() { openSheet({ type: 'design' }); },
+  appColor(v) { setSetting('appColor', v); },
   matDesign(v) { setSetting(...v.split(':')); },
 
   // Ton
