@@ -1,6 +1,10 @@
 // Texte aus Localizable.xcstrings (Schlüssel = englischer Originaltext).
 const STRINGS = {
  "en": {
+  "Reset": "Reset",
+  "Set all scores to 0?": "Set all scores to 0?",
+  "The players stay. Lost games and rounds of beer are deleted too.": "The players stay. Lost games and rounds of beer are deleted too.",
+  "The players stay. The rounds so far are deleted and not saved.": "The players stay. The rounds so far are deleted and not saved.",
   "Total points": "Total points",
   "Last round": "Last round",
   "Final score": "Final score",
@@ -132,6 +136,10 @@ const STRINGS = {
   "The file could not be saved.": "The file could not be saved."
  },
  "de": {
+  "Reset": "Zurücksetzen",
+  "Set all scores to 0?": "Alle Punkte auf 0 setzen?",
+  "The players stay. Lost games and rounds of beer are deleted too.": "Die Spieler bleiben. Auch verlorene Spiele und Bierrunden werden gelöscht.",
+  "The players stay. The rounds so far are deleted and not saved.": "Die Spieler bleiben. Die bisherigen Runden werden gelöscht und nicht gespeichert.",
   "Total points": "Gesamtpunkte",
   "Last round": "Letzte Runde",
   "Final score": "Endstand",

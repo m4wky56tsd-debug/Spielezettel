@@ -1085,6 +1085,20 @@ const ACTIONS = {
     }]], jule ? t('Finish after %lld games?', Jule.played(s)) : t('Finish this game after %lld rounds?', g.rounds.length),
       t('Everything is added up and shown in a final table.') + (open ? ' ' + t(jule ? 'The game in progress is not counted.' : 'The round in progress is not counted.') : ''));
   },
+  /** Alles auf 0 mit denselben Spielern, ohne Eintrag in der Abendstatistik */
+  resetGame() {
+    const tab = ui.tab, jule = tab === 'jule';
+    confirmThen(t('Set all scores to 0?'), t('Reset'), () => {
+      if (jule) {
+        db.jule = { ...newJuleSession(db.jule.players.map(p => p.name), db.jule.totalChips, db.jule.variant), startedAt: Date.now() };
+        matOwners = [];
+      } else {
+        const g = store().game ?? store();
+        g.rounds = []; delete g.draft; delete g.ended;
+      }
+      save(tab); render(); scrollTo(0, 0);
+    }, t(jule ? 'The players stay. Lost games and rounds of beer are deleted too.' : 'The players stay. The rounds so far are deleted and not saved.'));
+  },
   resume() {
     const s = store();
     if (s.ended) delete s.ended; else s.game = s.evening.games.pop().game;
@@ -1119,7 +1133,7 @@ const ACTIONS = {
     resetDraft('flip'); save('flip'); render(); scrollTo(0, 0);
   },
   flipMenu() {
-    menu([[t('Rematch (same players)'), 'redo', ACTIONS.flipRematch],
+    menu([[t('Reset'), 'undo', ACTIONS.resetGame, true],
       [t('New Game'), 'plus', () => confirmThen(t('Start a new game? The current scores will be lost.'), t('New Game'), () => { db.flip = null; save('flip'); render(); }), true]]);
   },
   flipRematch() { db.flip.rounds = []; db.flip.draft = null; delete db.flip.ended; save('flip'); render(); },
@@ -1176,7 +1190,7 @@ const ACTIONS = {
     resetDraft('quando'); save('quando'); render(); scrollTo(0, 0);
   },
   quandoMenu() {
-    menu([[t('Rematch (same players)'), 'redo', ACTIONS.quandoRematch],
+    menu([[t('Reset'), 'undo', ACTIONS.resetGame, true],
       [t('New Game'), 'plus', () => confirmThen(t('Start a new game? The current scores will be lost.'), t('New Game'), () => { db.quando = null; save('quando'); render(); }), true]]);
   },
   quandoRematch() { db.quando.rounds = []; db.quando.draft = null; delete db.quando.ended; save('quando'); render(); },
@@ -1252,7 +1266,7 @@ const ACTIONS = {
         ui.nav[ui.tab] = [];
         save(ui.tab); render();
       }), true];
-    menu(running ? [[t('Rematch (same players)'), 'redo', ACTIONS.scoreRematch], newEvening] : [newEvening]);
+    menu(running ? [[t('Rematch (same players)'), 'redo', ACTIONS.scoreRematch], [t('Reset'), 'undo', ACTIONS.resetGame, true], newEvening] : [newEvening]);
   },
   scoreRematch() {
     const s = store(), from = s.game ?? s.evening.games.at(-1).game;
@@ -1333,7 +1347,7 @@ const ACTIONS = {
   },
   juleMenu() {
     menu([[t('Beer mat design'), 'mug', ACTIONS.openDesign], [t('Symbol for lost halves'), db.settings.halfIcon, ACTIONS.openHalfIcon], [t('Sound'), 'speaker', () => { ui.nav.settings = ['sound']; ui.tab = 'settings'; render(); }],
-      [t('Restart current game'), 'redo', () => changeJule(Jule.next)],
+      [t('Restart current game'), 'redo', () => changeJule(Jule.next)], [t('Reset'), 'undo', ACTIONS.resetGame, true],
       [t('New Evening'), 'moon', () => confirmThen(t('Start a new evening? All games and the statistics will be deleted.'), t('New Evening'),
         () => { db.jule = null; matOwners = []; save('jule'); render(); }), true]]);
   },
