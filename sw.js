@@ -1,5 +1,5 @@
 // Offline-Speicher. Bei Änderungen an der App die Nummer erhöhen.
-const CACHE = 'spiele-notizblock-v5';
+const CACHE = 'spiele-notizblock-v6';
 const FILES = ['./', 'index.html', 'app.css', 'i18n.js', 'logic.js', 'sound.js', 'app.js',
   'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 

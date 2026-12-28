@@ -2,7 +2,7 @@
 // Knöpfe tragen data-a="aktion" data-v="wert", Eingabefelder data-i="aktion".
 
 // ---------- Zustand und Speicher ----------
-const DEFAULT_SETTINGS = { language: 'system', entryMode: 'throws', sound: 'tone', tone: 'fanfare', fileName: '', chefDepp: false, matGlass: 'mug', matPrint: 'red', matPaper: 'cream', appColor: 'green' };
+const DEFAULT_SETTINGS = { language: 'system', entryMode: 'throws', sound: 'tone', tone: 'fanfare', fileName: '', chefDepp: false, matGlass: 'mug', matPrint: 'red', matPaper: 'cream', appColor: 'green', halfIcon: 'flagFill' };
 const read = (key, fallback, area = 'localStorage') => {
   try { return JSON.parse(window[area].getItem('notizblock.' + key)) ?? fallback; } catch { return fallback; }
 };
@@ -67,6 +67,11 @@ const ICONS = {
   note: '<path d="M9 18V5l10-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>',
   mug: '<path d="M5 6h11v14H5zM16 9h2.500a1.500 1.500 0 0 1 1.500 1.500v4a1.500 1.500 0 0 1-1.500 1.500H16"/>',
   chat: '<path d="M4 20l1.300-4A8 8 0 1 1 8.300 18.800zM9 9c0 3.500 2.500 6 6 6"/>',
+  bolt: '<path d="M13 2.5 5 13.500h6l-1 8 8-11.500h-6z"/>',
+  heartBroken: '<path d="M12 20.500C5 16 3 12.500 3 9a4.500 4.500 0 0 1 8-2.800L9.500 10l4 2.500-1.500 8zM12 20.500c7-4.500 9-8 9-11.500a4.500 4.500 0 0 0-7.500-3.300"/>',
+  skull: '<path d="M8 17.500C5.500 16 4 13.500 4 11a8 8 0 0 1 16 0c0 2.500-1.500 5-4 6.500V21H8zM12 14.500v1.500M10.500 18.500V21M13.500 18.500V21"/><path d="M9 11h0M15 11h0" stroke-width="4"/>',
+  star: '<path d="M12 3l2.700 5.800 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3.100 1.200-6.200L3 9.600l6.300-.8z"/>',
+  drop: '<path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/>',
   crownLine: '<path d="M4 18 3 7l5 4 4-6 4 6 5-4-1 11z"/>',
   thumbLine: '<path d="M7 4v10H4V4zM7 14l4 7c1.500 0 2.500-1 2.500-2.500V15H19a1.500 1.500 0 0 0 1.500-1.800l-1.500-7.500A2 2 0 0 0 17 4H7"/>',
 };
@@ -483,6 +488,18 @@ function applyMatDesign() {
   style.setProperty('--mat-print', dark ? (s.matPrint === 'black' ? '#F5E6C2' : `color-mix(in srgb, ${PRINTS[s.matPrint]} 55%, white)`) : PRINTS[s.matPrint]);
 }
 const mat = attrs => `<i class="mat" ${attrs}>${glassSVG(db.settings.matGlass)}</i>`;
+// Vor „1. Hälfte“ und „2. Hälfte“ beim Spieler, der sie verloren hat
+const HALVES = ['First Half', 'Second Half'];
+const HALF_ICONS = { flagFill: 'Flag', thumb: 'Thumbs down', skull: 'Skull', heartBroken: 'Broken heart', bolt: 'Lightning', mug: 'Mug', drop: 'Drop', moon: 'Moon', star: 'Star', bell: 'Bell' };
+function halfIconSheet() {
+  const current = db.settings.halfIcon;
+  return sheetPage({
+    half: true, title: T('Symbol for lost halves'), right: doneBtn(),
+    body: `<p class="flow c-orange b" style="justify-content:center;gap:18px;margin-bottom:16px">${HALVES.map(h => `<span>${icon(current)} ${T(h)}</span>`).join('')}</p>
+      <div class="tiles" style="--w:92px">${Object.entries(HALF_ICONS).map(([id, label]) =>
+        button('halfIcon', id, 'tile glass', `${icon(id)}<small>${T(label)}</small>`, pressed(id === current))).join('')}</div>`,
+  });
+}
 function designSheet() {
   const s = db.settings;
   const swatches = (key, colors, labels) => `<div class="pad"><div class="swatches">${Object.entries(colors).map(([id, c]) =>
@@ -520,14 +537,14 @@ function julePage() {
         <p class="b muted num">${T('Pot: %lld', Jule.pot(s))}</p>${g.phase === 'finale' ? `<p class="small muted">${T('Only the two half losers play the finale.')}</p>` : ''}</div>
         <div class="tower" style="height:${towerHeight()}px" aria-hidden="true">${plateSVG}<div data-mats="pot">${matHTML('pot')}</div></div></div>`;
   const cards = s.players.map(p => {
-    const can = !finished && active.includes(p), halves = g.halfLosers.filter(id => id === p.id).length;
+    const can = !finished && active.includes(p), lost = g.halfLosers.flatMap((id, i) => id === p.id ? [i] : []);
     const name = `<span class="name">${esc(p.name)}</span>`;
     return `<div class="card stack ${finished || can ? '' : 'dim'}" style="gap:8px${can ? ';cursor:pointer' : ''}" ${can ? `data-a="quick" data-v="${p.id}"` : ''}>
       <div class="row">${can ? button('quick', p.id, 'grow b', `${name} ${icon('tap', 'muted')}`, `aria-label="${esc(p.name)}: ${T('Give beer mats')}" style="min-height:36px"`) : `<span class="grow b">${name}</span>`}
         <span class="big num">${Jule.chips(s, p.id)}</span></div>
       <div class="row"><div class="mats" data-mats="${p.id}" aria-hidden="true">${matHTML(p.id)}</div><div class="flow" style="gap:0">
         ${button('drink', p.id, 'shot', shotSVG, `aria-label="${T('Shot glass – tap when drunk')}"`).repeat(Jule.shots(s, p.id))}</div></div>
-      <div class="flow small muted">${halves ? `<span class="c-orange">${icon('flagFill')} ${T('Halves lost: %lld', halves)}</span>` : ''}<span>${icon('mug')} ${T('Games lost: %lld', Jule.lost(s, p.id))}</span></div></div>`;
+      <div class="flow small muted">${lost.map(i => `<span class="c-orange b">${icon(db.settings.halfIcon)} ${T(HALVES[i])}</span>`).join('')}<span>${icon('mug')} ${T('Games lost: %lld', Jule.lost(s, p.id))}</span></div></div>`;
   }).join('');
   return page({
     title: T(VARIANTS.find(v => v.id === s.variant).title),
@@ -689,6 +706,7 @@ function settingsPage() {
         button('appColor', id, 'swatch', s.appColor === id ? icon('check') : '', `style="background:linear-gradient(135deg,${c[0]},${c[1]});color:#fff" aria-label="${T(APP_COLOR_NAMES[id])}" title="${T(APP_COLOR_NAMES[id])}" ${pressed(s.appColor === id)}`)).join('')}</div></div>`)
       + group('Jule / Schocken', button('soundSettings', '', '', `${icon('speaker', 'c-accent')}<span class="grow">${T('Sound for Jule & Aus')}</span>${icon('right', 'muted')}`)
         + button('openDesign', '', '', `${icon('mug', 'c-accent')}<span class="grow">${T('Beer mat design')}</span>${mat('style="--s:32px;margin:0"')}${icon('right', 'muted')}`)
+        + button('openHalfIcon', '', '', `${icon(s.halfIcon, 'c-accent')}<span class="grow">${T('Symbol for lost halves')}</span>${icon('right', 'muted')}`)
         + `<label>${icon('pencil', 'c-accent')}<span class="grow">${T('Round entry')}</span>${select('entryMode', s.entryMode, [['throws', T('Throws')], ['mats', T('Beer mats only')]])}</label>`),
     aside: group(T('Saved players'), db.names.length
         ? sortedNames().map(n => `<div>${icon('person', 'c-accent')}<span class="grow name">${esc(n)}</span>${button('forgetName', n, 'x', icon('x'), `aria-label="${T('Remove %@', n)}"`)}</div>`).join('')
@@ -710,7 +728,7 @@ function soundSettings() {
 // ---------- Zeichnen ----------
 const TABS = [['flip', 'cards', 'Flip 7'], ['jule', 'dice', 'Jule'], ['highest', 'up', 'Highest'], ['lowest', 'down', 'Lowest'], ['settings', 'gear', 'Settings']];
 const PAGES = { flip: flipPage, jule: julePage, highest: () => scorePage('highest'), lowest: () => scorePage('lowest'), settings: settingsPage };
-const SHEETS = { flip: flipSheet, score: scoreSheet, one: oneSheet, design: designSheet, stats: statsSheet, juleRound: juleRoundSheet, quick: quickSheet, juleStats: juleStatsSheet };
+const SHEETS = { flip: flipSheet, score: scoreSheet, one: oneSheet, design: designSheet, halfIcon: halfIconSheet, stats: statsSheet, juleRound: juleRoundSheet, quick: quickSheet, juleStats: juleStatsSheet };
 
 // Zeilen einer Liste zählen relativ zu ihrer Liste, damit sie beim Verschieben nicht abgeschnitten werden.
 const spot = e => {
@@ -1001,7 +1019,7 @@ const ACTIONS = {
     resetDraft('jule'); save('jule'); render(); scrollTo(0, 0);
   },
   juleMenu() {
-    menu([[t('Beer mat design'), 'mug', ACTIONS.openDesign], [t('Sound'), 'speaker', () => { ui.nav.settings = ['sound']; ui.tab = 'settings'; render(); }],
+    menu([[t('Beer mat design'), 'mug', ACTIONS.openDesign], [t('Symbol for lost halves'), db.settings.halfIcon, ACTIONS.openHalfIcon], [t('Sound'), 'speaker', () => { ui.nav.settings = ['sound']; ui.tab = 'settings'; render(); }],
       [t('Restart current game'), 'redo', () => changeJule(Jule.next)],
       [t('New Evening'), 'moon', () => confirmThen(t('Start a new evening? All games and the statistics will be deleted.'), t('New Evening'),
         () => { db.jule = null; matOwners = []; save('jule'); render(); }), true]]);
@@ -1076,6 +1094,8 @@ const ACTIONS = {
     justGiven = null;
   },
 
+  openHalfIcon() { openSheet({ type: 'halfIcon' }); },
+  halfIcon(v) { setSetting('halfIcon', v); },
   openDesign() { openSheet({ type: 'design' }); },
   appColor(v) { setSetting('appColor', v); },
   matDesign(v) { setSetting(...v.split(':')); },
