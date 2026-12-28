@@ -51,6 +51,27 @@ svg.i.f{fill:currentColor}
 
 /* Knöpfe */
 .main-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:56px;padding:8px 20px;border-radius:18px;background:var(--accent);color:var(--on-accent);font-weight:700;text-align:center}
+.fab.duo{display:grid;grid-template-columns:2fr 1fr;gap:10px;box-shadow:none}
+.duo.even{grid-template-columns:1fr 1fr}
+.duo .main-btn{min-width:0;padding:8px 10px;font-size:16px;box-shadow:0 8px 24px #00000033}
+.main-btn.quiet{background:var(--card);color:var(--muted);font-weight:600;line-height:1.2}
+.duo .main-btn.quiet{font-size:14px;border:1px solid var(--line)}
+.duo.even .main-btn.quiet{color:var(--accent);font-size:16px}
+.card.table{padding:6px 14px;overflow-x:auto}
+.table table{width:100%;border-collapse:collapse}
+.table th,.table td{padding:10px 6px;text-align:right;border-top:1px solid var(--line)}
+.table thead th{border-top:0;color:var(--muted);font-size:13px;font-weight:600}
+.table .name{display:block}
+.final th[scope=row]{width:99%;max-width:0;text-align:left;font-weight:500}
+.final td{font-weight:700;font-size:18px;white-space:nowrap}.final td:first-child{padding-left:0}
+.final .first th[scope=row],.final .first td{font-weight:800}
+.final .flow{gap:4px 8px;font-weight:400}
+.sheet-table th:first-child{position:sticky;left:0;background:var(--card);text-align:left;font-weight:600;font-size:14px;white-space:nowrap}
+.sheet-table thead .name{max-width:84px;margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet-table td{min-width:52px}
+.sheet-table tfoot :is(th,td){border-top:2px solid var(--accent);font-weight:800}
+.edit-round{display:flex;align-items:center;gap:4px;min-height:32px;font-weight:600}
+.edit-round .i{width:15px;height:15px}
 .main-btn.auto{width:auto;margin:6px auto 0;min-height:48px}
 .fab{position:fixed;z-index:9;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 84px);width:min(calc(100% - 32px),488px);margin:auto;box-shadow:0 8px 24px #00000040}
 

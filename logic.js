@@ -72,7 +72,8 @@ function flipRoundScores(game, round) {
   return result;
 }
 const flipTotal = (game, id) => sum(game.rounds.map(r => flipRoundScores(game, r)[id]));
-const flipFinished = game => game.players.some(p => flipTotal(game, p.id) >= game.target);
+// ended: von Hand beendet, bevor jemand das Ziel erreicht hat
+const flipFinished = game => !!game.ended || game.players.some(p => flipTotal(game, p.id) >= game.target);
 function flipLeaders(game) {
   const best = Math.max(...game.players.map(p => flipTotal(game, p.id)));
   return game.players.filter(p => flipTotal(game, p.id) === best);
@@ -151,7 +152,7 @@ function quandoRoundScores(game, round) {
     p.id === round.knocker && !(alone && hands[i] === low) ? hands[i] + KNOCK_PENALTY : hands[i] === low ? 0 : hands[i]]));
 }
 const quandoTotal = (game, id) => sum(game.rounds.map(r => quandoRoundScores(game, r)[id]));
-const quandoFinished = game => game.players.some(p => quandoTotal(game, p.id) >= game.target);
+const quandoFinished = game => !!game.ended || game.players.some(p => quandoTotal(game, p.id) >= game.target);
 function quandoLeaders(game) {
   const best = Math.min(...game.players.map(p => quandoTotal(game, p.id)));
   return game.players.filter(p => quandoTotal(game, p.id) === best);
@@ -205,6 +206,7 @@ const Jule = {
   durchmarsch: s => s.game.halfLosers.length === 2 && s.game.halfLosers[0] === s.game.halfLosers[1],
   played: s => sum(Object.values(s.lostGames)),
   lost: (s, id) => s.lostGames[id] ?? 0,
+  leaders: s => s.players.filter(p => Jule.lost(s, p.id) === Math.min(...s.players.map(q => Jule.lost(s, q.id)))),
   openBeers: s => s.beers.filter(b => !b.given).length,
 
   remember(s) { s.history.push(clone(s.game)); },

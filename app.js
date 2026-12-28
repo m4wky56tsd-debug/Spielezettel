@@ -107,6 +107,12 @@ const nameList = players => esc(list(players.map(p => p.name)));
 const badge = title => `<span class="badge ${title}">${icon(TITLES[title].icon)}${T(TITLES[title].label)}</span>`;
 const place = (n, small) => `<span class="place num p${n} ${small ? 's' : ''}" aria-label="${T('Place %lld', n)}">${n}</span>`;
 const fab = (action, iconName, label) => button(action, '', 'main-btn fab', icon(iconName) + label);
+/** Leiste unten: zwei Drittel für den nächsten Schritt, daneben unauffällig „Spiel beenden“ */
+const duo = (main, side, cls = '') => {
+  const [action, iconName, label] = main;
+  return `<div class="fab duo ${cls}">${button(action, '', 'main-btn', `${icon(iconName)}<span class="name">${label}</span>`)}${button(side[0], '', 'main-btn quiet', side[1])}</div>`;
+};
+const footBar = (main, canEnd) => canEnd ? duo(main, ['endGame', T('Finish Game')]) : fab(...main);
 const noRounds = () => `<div class="wide-only">${group(T('Rounds'), `<div class="muted">${T('Finished rounds appear here.')}</div>`)}</div>`;
 const date = (value, options) => esc(new Date(value).toLocaleString(lang, options));
 
@@ -170,8 +176,35 @@ const tapHint = (round, g) => {
   const done = g.players.length - missingPlayers(g).length;
   return `<p class="hint">${done ? T('Round %lld: %lld of %lld scored', round, done, g.players.length) : T('Tap a name to score round %lld.', round)}</p>`;
 };
-const closeRoundFab = g => g.draft && !g.chefDepp && missingPlayers(g).length
-  ? fab('closeRound', 'check', T('Finish round %lld', g.rounds.length + 1)) : '';
+function roundFoot(g) {
+  const n = g.rounds.length;
+  return footBar(!g.draft ? ['nextRound', n ? 'right' : 'pencil', n ? T('Next round') : T('Score Round %lld', n + 1)]
+    : g.chefDepp ? ['nextRound', 'right', T('Next: %@', missingPlayers(g)[0].name)]
+    : ['closeRound', 'check', T('Finish round %lld', n + 1)], n);
+}
+
+// ---------- Endstand ----------
+/** ranks: [{ player, place, cells, extra }] in Reihenfolge der Plätze; lines: [{ label, values }]; sums: letzte Zeile */
+const placed = (players, value, highest) => {
+  const all = players.map(p => ({ player: p, total: value(p) }));
+  return all.map(x => ({ ...x, cells: [x.total], place: 1 + all.filter(y => highest ? y.total > x.total : y.total < x.total).length }))
+    .sort((a, b) => a.place - b.place);
+};
+function finalTable(ranks, heads, sub) {
+  const winners = ranks.filter(r => r.place === 1).map(r => r.player);
+  return `<section class="card winner group">${icon('trophy', 'c-yellow')}<p class="big name">${nameList(winners)}</p>
+      <p class="muted">${T(winners.length > 1 ? 'share the win!' : 'wins the game!')}</p><p class="small muted">${sub}</p></section>
+    <section class="group"><h2>${T('Final table')}</h2><div class="card table"><table class="final"><thead><tr><th></th><th></th>${heads.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+      ${ranks.map(r => `<tr class="${r.place === 1 ? 'first' : ''}"><td>${place(r.place, true)}</td><th scope="row"><span class="name">${esc(r.player.name)}</span>${r.extra ?? ''}</th>${r.cells.map(c => `<td class="num">${c}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div></section>`;
+}
+const roundsTable = (title, ranks, lines, sumLabel) => `<section class="group"><h2>${title}</h2><div class="card table"><table class="sheet-table">
+    <thead><tr><th></th>${ranks.map(r => `<th scope="col"><span class="name">${esc(r.player.name)}</span></th>`).join('')}</tr></thead>
+    <tbody>${lines.map(l => `<tr><th scope="row">${l.label}</th>${ranks.map(r => `<td class="num">${l.values[r.player.id] ?? 0}</td>`).join('')}</tr>`).join('')}</tbody>
+    <tfoot><tr><th scope="row">${sumLabel}</th>${ranks.map(r => `<td class="num">${r.total}</td>`).join('')}</tr></tfoot></table></div></section>`;
+const editLabel = (action, r, i) => button(action, r.id, 'edit-round', `${T('Round %lld', i + 1)}${icon('pencil', 'muted')}`);
+const resumeBtn = () => roundBtn('resume', 'undo', T('Continue playing'));
+const finalFoot = () => duo(['finalRematch', 'redo', T('Rematch')], ['finalNew', T('New Game')], 'even');
 const nextBtn = (action, g, id) => {
   const next = nextPlayer(g, id);
   return button(action, '', 'main-btn', next ? `<span class="name">${T('Next: %@', next.name)}</span>${icon('right')}` : icon('check') + T('Finish round %lld', g.rounds.length + 1), 'id="next"');
@@ -210,7 +243,7 @@ function eveningShareText(e) {
 function juleShareText(s) {
   const played = Jule.played(s), lost = p => Jule.lost(s, p.id);
   return [`🎲 *${t(VARIANTS.find(v => v.id === s.variant).title)}* – ${day(s.startedAt ?? Date.now())}`,
-    `${t('Games played')}: ${played}`, '',
+    ...(s.ended ? [`🏆 ${names(Jule.leaders(s))}`] : []), `${t('Games played')}: ${played}`, '',
     ...[...s.players].sort((a, b) => lost(a) - lost(b)).map(p => {
       const open = s.beers.filter(b => b.loser === p.id && !b.given).length;
       return `${p.name}: ${t('Won: %lld', played - lost(p))}, ${t('Lost: %lld', lost(p))}${open ? ` ${'🍺'.repeat(Math.min(open, 10))}` : ''}`;
@@ -236,15 +269,21 @@ function flipPage() {
   const totals = Object.fromEntries(g.players.map(p => [p.id, flipTotal(g, p.id)]));
   const leaders = flipLeaders(g), done = flipFinished(g), n = g.rounds.length;
   const open = g.draft ? flipRoundScores(g, g.draft) : {};
-  const winner = done ? `<section class="card winner group">${icon('trophy', 'c-yellow')}
-      <p class="big name">${nameList(leaders)}</p><p class="muted">${T(leaders.length > 1 ? 'share the win!' : 'wins the game!')}</p>
-      ${button('flipRematch', '', 'main-btn auto', T('Rematch'))}</section>` : '';
+  if (done) {
+    const ranks = placed(g.players, p => totals[p.id], true);
+    return page({
+      title: T('Final score'), right: (g.ended ? resumeBtn() : '') + shareBtn(flipShareText(g)),
+      body: finalTable(ranks, [T('Total')], `${T(editionOf(g.edition).title)} · ${T('%lld rounds', n)}`),
+      aside: roundsTable(T('All rounds'), ranks, g.rounds.map((r, i) => ({ label: editLabel('editFlip', r, i), values: flipRoundScores(g, r) })), T('Total')),
+      foot: finalFoot(),
+    });
+  }
   const scores = [...g.players].sort((a, b) => totals[b.id] - totals[a.id]).map(p => {
     const total = totals[p.id], width = Math.min(100, Math.max(0, total / g.target * 100));
     const html = `<span class="row">${n && leaders.includes(p) ? icon('crown', 'c-yellow') : ''}<span class="grow b name">${esc(p.name)}</span>
-        ${done ? '' : openChip(g.draft?.entries[p.id] ? open[p.id] : null)}<span class="big num">${total}</span></span>
+        ${openChip(g.draft?.entries[p.id] ? open[p.id] : null)}<span class="big num">${total}</span></span>
       <span class="progress"><i style="width:${width}%;${total >= g.target ? 'background:var(--green)' : ''}"></i></span>`;
-    return done ? `<div class="pad" data-flip="${p.id}">${html}</div>` : button('scoreHand', p.id, 'pad', html, `data-flip="${p.id}"`);
+    return button('scoreHand', p.id, 'pad', html, `data-flip="${p.id}"`);
   }).join('');
   const rounds = g.rounds.map((r, i) => {
     const points = flipRoundScores(g, r);
@@ -257,9 +296,9 @@ function flipPage() {
   return page({
     title: T('Round %lld', n + 1),
     left: roundBtn('flipMenu', 'more', T('Game')), right: n ? shareBtn(flipShareText(g)) : '',
-    body: winner + (done ? '' : tapHint(n + 1, g)) + group(T('Scores'), scores, `${T(editionOf(g.edition).title)}<br>${T('First to %lld – the round is always finished.', g.target)}`),
+    body: tapHint(n + 1, g) + group(T('Scores'), scores, `${T(editionOf(g.edition).title)}<br>${T('First to %lld – the round is always finished.', g.target)}`),
     aside: n ? group(T('Rounds'), rounds) : noRounds(),
-    foot: closeRoundFab(g),
+    foot: roundFoot(g),
   });
 }
 
@@ -337,7 +376,7 @@ const GAMES = {
   quando: { icon: 'clock', title: 'Quando', color: '#DB4A0C', sub: 'Few cards, low numbers – and knock in time', status: () => flipStatus(db.quando, quandoFinished, quandoLeaders) },
   jule: { icon: 'dice', title: 'Jule / Schocken', short: 'Jule', color: '#8A5A2B', sub: 'Dice game with beer mats and rounds of beer', status: () => {
     const s = db.jule;
-    return s ? t({ firstHalf: 'First Half', secondHalf: 'Second Half', finale: 'Finale', finished: 'Game finished' }[s.game.phase]) + ' · ' + t('%lld games played', Jule.played(s)) : '';
+    return s?.ended ? t('Finished: %@ won', names(Jule.leaders(s))) : s ? t({ firstHalf: 'First Half', secondHalf: 'Second Half', finale: 'Finale', finished: 'Game finished' }[s.game.phase]) + ' · ' + t('%lld games played', Jule.played(s)) : '';
   } },
   highest: { icon: 'up', title: 'Highest Score', short: 'Highest', color: '#23803A', sub: 'The player with the most points is in first place.', status: () => scoreStatus(db.highest) },
   lowest: { icon: 'down', title: 'Lowest Score', short: 'Lowest', color: '#2263BD', sub: 'The player with the fewest points is in first place.', status: () => scoreStatus(db.lowest) },
@@ -387,15 +426,21 @@ function quandoPage() {
   });
   const totals = Object.fromEntries(g.players.map(p => [p.id, quandoTotal(g, p.id)]));
   const leaders = quandoLeaders(g), done = quandoFinished(g), n = g.rounds.length;
-  const winner = done ? `<section class="card winner group">${icon('trophy', 'c-yellow')}
-      <p class="big name">${nameList(leaders)}</p><p class="muted">${T(leaders.length > 1 ? 'share the win!' : 'wins the game!')}</p>
-      ${button('quandoRematch', '', 'main-btn auto', T('Rematch'))}</section>` : '';
+  if (done) {
+    const ranks = placed(g.players, p => totals[p.id], false);
+    return page({
+      title: T('Final score'), right: (g.ended ? resumeBtn() : '') + shareBtn(quandoShareText(g)),
+      body: finalTable(ranks, [T('Total')], `Quando · ${T('%lld rounds', n)}`),
+      aside: roundsTable(T('All rounds'), ranks, g.rounds.map((r, i) => ({ label: editLabel('editQuando', r, i), values: quandoRoundScores(g, r) })), T('Total')),
+      foot: finalFoot(),
+    });
+  }
   const scores = [...g.players].sort((a, b) => totals[a.id] - totals[b.id]).map(p => {
     const total = totals[p.id], e = g.draft?.entries[p.id];
     const html = `<span class="row">${n && leaders.includes(p) ? icon('crown', 'c-yellow') : ''}<span class="grow b name">${esc(p.name)}</span>
-        ${done ? '' : e ? `<span class="chip on num">${icon('check')}${T('Hand %lld', quandoHand(e))}</span>` : openChip(null)}<span class="big num">${total}</span></span>
+        ${e ? `<span class="chip on num">${icon('check')}${T('Hand %lld', quandoHand(e))}</span>` : openChip(null)}<span class="big num">${total}</span></span>
       <span class="progress"><i style="width:${Math.min(100, total / g.target * 100)}%;${total >= g.target ? 'background:var(--red)' : ''}"></i></span>`;
-    return done ? `<div class="pad" data-flip="${p.id}">${html}</div>` : button('quandoHand', p.id, 'pad', html, `data-flip="${p.id}"`);
+    return button('quandoHand', p.id, 'pad', html, `data-flip="${p.id}"`);
   }).join('');
   const rounds = g.rounds.map((r, i) => {
     const points = quandoRoundScores(g, r);
@@ -405,11 +450,11 @@ function quandoPage() {
   return page({
     title: 'Quando',
     left: roundBtn('quandoMenu', 'more', T('Game')), right: n ? shareBtn(quandoShareText(g)) : '',
-    body: winner + (done ? '' : tapHint(n + 1, g)) + group(T('Scores'), scores, T('Ends at %lld points – the fewest points win.', g.target)),
+    body: tapHint(n + 1, g) + group(T('Scores'), scores, T('Ends at %lld points – the fewest points win.', g.target)),
     aside: n ? group(T('Rounds'), rounds) : noRounds(),
-    foot: done ? '' : !g.draft ? fab('quandoNext', n ? 'right' : 'pencil', n ? T('Next round') : T('Score Round %lld', n + 1))
-      : missingPlayers(g).length ? fab('quandoNext', 'right', T('Next: %@', missingPlayers(g)[0].name))
-      : fab('askKnocker', 'check', T('Finish round %lld', n + 1)),
+    foot: footBar(!g.draft ? ['nextRound', n ? 'right' : 'pencil', n ? T('Next round') : T('Score Round %lld', n + 1)]
+      : missingPlayers(g).length ? ['nextRound', 'right', T('Next: %@', missingPlayers(g)[0].name)]
+      : ['askKnocker', 'check', T('Finish round %lld', n + 1)], n),
   });
 }
 function quandoSheet(s) {
@@ -469,15 +514,20 @@ function scorePage(mode) {
 
   if (s.game) return scoreBoard(s, info, menu);
 
-  if (s.evening?.games.length) return page({
-    title: T(info.title), left: menu, right: shareBtn(eveningShareText(s.evening)),
-    body: `<div class="stack">${summaryCard(s.evening.games.at(-1), T('Game %lld finished', s.evening.games.length))}</div>`,
-    aside: `<div class="stack"><h2>${T('Evening Statistics')}</h2>${eveningStats(s.evening)}</div>`,
-    foot: fab('scoreRematch', 'redo', T('Rematch (same players)')),
-  });
+  if (s.evening?.games.length && !s.setup) {
+    const g = s.evening.games.at(-1).game, ranks = standings(g).map(x => ({ ...x, cells: [x.total],
+      extra: `<span class="flow small muted">${titleCounts(g, x.player.id).map(c => `<span>${badge(c.title)} ×${c.count}</span>`).join('')}</span>` }));
+    return page({
+      title: T('Final score'), left: menu, right: resumeBtn() + shareBtn(eveningShareText(s.evening)),
+      body: finalTable(ranks, [T('Total')], `${T('Game %lld of the evening', s.evening.games.length)} · ${T('%lld rounds', g.rounds.length)}`),
+      aside: roundsTable(T('All rounds'), ranks, g.rounds.map((r, i) => ({ label: T('Round %lld', i + 1), values: r.points })), T('Total'))
+        + `<div class="stack"><h2>${T('Evening Statistics')}</h2>${eveningStats(s.evening)}</div>`,
+      foot: finalFoot(),
+    });
+  }
 
   return page({
-    title: T(info.title),
+    title: T(info.title), left: s.setup ? roundBtn('cancelSetup', 'left', T('Back')) : '',
     body: group('', `<div>${icon(info.icon, 'c-accent')}<span>${T(info.title)}<span class="sub">${T(info.sub)}</span></span></div>`,
       T("Each round, the points are added to every player's total."))
       + (mode === 'lowest' ? group('', toggle('chefDepp', '', db.settings.chefDepp, icon('crownLine') + ' ' + T('Boss & Dunce')),
@@ -501,20 +551,19 @@ function scoreBoard(s, info, menu) {
     `<span class="lead">${T('Round %lld', i + 1)}</span>${roundResults(g, r)}${icon('pencil', 'muted')}`)).reverse().join('');
   return page({
     title: T(info.title), left: menu,
-    right: (s.evening?.games.length ? roundBtn('scoreStats', 'chart', T('Evening Statistics')) : '')
-      + roundBtn('finishGame', 'flag', T('Finish Game'), n ? '' : 'disabled'),
+    right: s.evening?.games.length ? roundBtn('scoreStats', 'chart', T('Evening Statistics')) : '',
     body: `<div class="stack"><div class="card row"><div class="grow"><div class="big">${T('Round %lld', n + 1)}</div>
         <div class="muted small">${T('Game %lld of the evening', (s.evening?.games.length ?? 0) + 1)}</div></div>
         ${g.chefDepp ? `<span class="small b c-yellow">${icon('crown')} ${T('Boss & Dunce')}</span>` : ''}${n ? shareBtn(scoreShareText(g)) : ''}</div>
       ${tapHint(n + 1, g)}${cards}</div>`,
     aside: n ? `<div class="card"><h3>${T('Rounds')}</h3><div class="lines">${rounds}</div></div>` : noRounds(),
-    foot: closeRoundFab(g),
+    foot: roundFoot(g),
   });
 }
 
-function summaryCard(f, heading = '') {
+function summaryCard(f) {
   const g = f.game;
-  return `<div class="card">${heading ? `<h3 class="muted" style="margin-bottom:8px">${heading}</h3>` : ''}<div class="row">${icon('crown', 'c-yellow')}<div class="grow"><div class="b name" style="font-size:22px">${nameList(winnersOf(f))}</div>
+  return `<div class="card"><div class="row">${icon('crown', 'c-yellow')}<div class="grow"><div class="b name" style="font-size:22px">${nameList(winnersOf(f))}</div>
       <div class="small muted">${T('wins after %lld rounds', g.rounds.length)}</div></div>
       <span class="small muted">${date(f.finishedAt, { hour: '2-digit', minute: '2-digit' })}</span></div>
     <div class="lines" style="margin-top:6px">${standings(g).map(s => {
@@ -661,11 +710,22 @@ function julePage() {
     body: group(T('Rules'), choice('variant', VARIANTS, ui.variant) + stepper('mats', T('Beer mats: %lld', ui.mats), ui.mats, 7, 30)),
     aside: playersSection() + startBtn('startJule'),
   });
+  if (s.ended) {
+    const n = Jule.played(s), ranks = placed(s.players, p => Jule.lost(s, p.id), false).map(r => ({ ...r,
+      cells: [n - r.total, r.total, s.beers.filter(b => b.loser === r.player.id && !b.given).length] }));
+    return page({
+      title: T('Final score'), right: resumeBtn() + roundBtn('juleStats', 'chart', T('Evening Statistics')) + shareBtn(juleShareText(s)),
+      body: finalTable(ranks, [T('Won'), T('Lost'), `<span role="img" aria-label="${T('Rounds still open')}" title="${T('Rounds still open')}">${icon('mug')}</span>`], `${T(VARIANTS.find(v => v.id === s.variant).title)} · ${T('%lld games played', n)}`),
+      // Jedes verlorene Spiel hat genau eine Bierrunde, in der Reihenfolge der Spiele.
+      aside: roundsTable(T('Games lost'), ranks, s.beers.map((b, i) => ({ label: T('Game %lld', i + 1), values: { [b.loser]: 1 } })), T('Total')),
+      foot: finalFoot(),
+    });
+  }
   const g = s.game, finished = g.phase === 'finished', active = Jule.active(s), open = Jule.openBeers(s);
   const potCard = finished
     ? `<div class="card accent center"><div class="beer" style="margin:6px auto 10px;transform:scale(1.4)">${beerSVG}</div>
         <h2 class="name">${esc(s.players.find(p => p.id === g.loser)?.name ?? '')}</h2><p class="muted">${T('loses the game and gives a round of beer!')}</p>
-        ${Jule.durchmarsch(s) ? `<p class="small b c-orange">${T('Durchmarsch – lost both halves')}</p>` : ''}${button('juleNext', '', 'main-btn auto', T('Next Game'))}</div>`
+        ${Jule.durchmarsch(s) ? `<p class="small b c-orange">${T('Durchmarsch – lost both halves')}</p>` : ''}</div>`
     : `<div class="card accent row" style="align-items:flex-start"><div class="grow"><h2>${T({ firstHalf: 'First Half', secondHalf: 'Second Half', finale: 'Finale' }[g.phase])}</h2>
         <p class="b muted num">${T('Pot: %lld', Jule.pot(s))}</p>${g.phase === 'finale' ? `<p class="small muted">${T('%@ play for the whole game.', list(Jule.participants(s).map(p => p.name)))}</p>` : ''}</div>
         <div class="tower" style="height:${towerHeight()}px" aria-hidden="true">${plateSVG}<div data-mats="pot">${matHTML('pot')}</div></div></div>`;
@@ -687,7 +747,7 @@ function julePage() {
       + roundBtn('juleUndo', 'undo', T('Undo'), s.history.length ? '' : 'disabled'),
     cls: 'jule', body: potCard,
     aside: `<div class="players">${cards}</div><p class="small muted" style="padding:14px 4px 0">${T('Tap the player who receives beer mats – they come from the stack first; once it is empty you choose who gives them. Whoever holds all beer mats loses the half. Tap a shot glass once it has been drunk.')}</p>`,
-    foot: finished ? '' : fab('juleRound', 'dice', T('Record Throw Round')),
+    foot: footBar(finished ? ['juleNext', 'right', T('Next Game')] : ['juleRound', 'dice', T('Record Throw Round')], Jule.played(s)),
   });
 }
 
@@ -996,6 +1056,46 @@ const ACTIONS = {
     confirmThen(t('Forget all saved players?'), t('Forget saved players'), () => { db.names = []; save('names'); render(); });
   },
 
+  // Nächste Runde, Spielende, Revanche – gleich für alle Spiele
+  nextRound() {
+    const score = { flip: ACTIONS.scoreHand, quando: ACTIONS.quandoHand }[ui.tab] ?? ACTIONS.scoreOne;
+    score(missingPlayers(store().game ?? store())[0].id);
+  },
+  endGame() {
+    const tab = ui.tab, s = store(), jule = tab === 'jule', g = s.game && !jule ? s.game : s;
+    // Fehlt nur noch, wer geklopft hat, zählt die Runde mit.
+    if (tab === 'quando' && g.draft && !missingPlayers(g).length) return ACTIONS.askKnocker('end');
+    if (tab === 'quando' && quandoFinished(g)) return;
+    const open = jule ? s.game.phase !== 'finished' && s.history.length : g.draft;
+    menu([[t('Finish Game'), 'flag', () => {
+      if (g === s) { s.ended = true; delete s.draft; } else finishGame(s);
+      save(tab); render(); scrollTo(0, 0);
+    }]], jule ? t('Finish after %lld games?', Jule.played(s)) : t('Finish this game after %lld rounds?', g.rounds.length),
+      t('Everything is added up and shown in a final table.') + (open ? ' ' + t(jule ? 'The game in progress is not counted.' : 'The round in progress is not counted.') : ''));
+  },
+  resume() {
+    const s = store();
+    if (s.ended) delete s.ended; else s.game = s.evening.games.pop().game;
+    save(ui.tab); render(); scrollTo(0, 0);
+  },
+  finalRematch() {
+    const tab = ui.tab;
+    if (tab === 'jule') return ACTIONS.leaveJule(s => ({ ...newJuleSession(s.players.map(p => p.name), s.totalChips, s.variant), startedAt: Date.now() }));
+    ({ flip: ACTIONS.flipRematch, quando: ACTIONS.quandoRematch }[tab] ?? ACTIONS.scoreRematch)();
+    scrollTo(0, 0);
+  },
+  finalNew() {
+    const tab = ui.tab;
+    if (tab === 'jule') return ACTIONS.leaveJule(() => null);
+    if (tab === 'flip' || tab === 'quando') db[tab] = null; else store().setup = true;
+    save(tab); render(); scrollTo(0, 0);
+  },
+  leaveJule(next) {
+    const open = Jule.openBeers(db.jule), go = () => { db.jule = next(db.jule); matOwners = []; save('jule'); render(); scrollTo(0, 0); };
+    if (open) confirmThen(t('%lld rounds of beer are still open. Continue anyway?', open), t('Continue'), go); else go();
+  },
+  cancelSetup() { delete store().setup; save(ui.tab); render(); },
+
   // Flip 7
   edition(v) { ui.edition = v; render(); },
   target(v) { ui.target = Math.min(1000, Math.max(50, ui.target + v * 25)); render(); },
@@ -1010,7 +1110,7 @@ const ACTIONS = {
     menu([[t('Rematch (same players)'), 'redo', ACTIONS.flipRematch],
       [t('New Game'), 'plus', () => confirmThen(t('Start a new game? The current scores will be lost.'), t('New Game'), () => { db.flip = null; save('flip'); render(); }), true]]);
   },
-  flipRematch() { db.flip.rounds = []; db.flip.draft = null; save('flip'); render(); },
+  flipRematch() { db.flip.rounds = []; db.flip.draft = null; delete db.flip.ended; save('flip'); render(); },
   scoreHand(v) { openSheet({ type: 'flip', quick: true, sub: v, round: clone(db.flip.draft ?? { id: uid(), entries: {} }) }); },
   saveHand(_, next) {
     const s = ui.sheet, g = db.flip, id = s.sub;
@@ -1036,7 +1136,7 @@ const ACTIONS = {
   saveFlip() { upsert(db.flip.rounds, ui.sheet.round); save('flip'); closeSheet(); },
   deleteFlip() {
     const id = ui.sheet.round.id;
-    confirmThen(t('Delete this round?'), t('Delete Round'), () => { db.flip.rounds = db.flip.rounds.filter(r => r.id !== id); save('flip'); closeSheet(); });
+    confirmThen(t('Delete this round?'), t('Delete Round'), () => { db.flip.rounds = db.flip.rounds.filter(r => r.id !== id); if (!db.flip.rounds.length) delete db.flip.ended; save('flip'); closeSheet(); });
   },
   hand(v) { ui.sheet.sub = v; render(); },
   manual(v) {
@@ -1067,8 +1167,7 @@ const ACTIONS = {
     menu([[t('Rematch (same players)'), 'redo', ACTIONS.quandoRematch],
       [t('New Game'), 'plus', () => confirmThen(t('Start a new game? The current scores will be lost.'), t('New Game'), () => { db.quando = null; save('quando'); render(); }), true]]);
   },
-  quandoRematch() { db.quando.rounds = []; db.quando.draft = null; save('quando'); render(); },
-  quandoNext() { ACTIONS.quandoHand(missingPlayers(db.quando)[0].id); },
+  quandoRematch() { db.quando.rounds = []; db.quando.draft = null; delete db.quando.ended; save('quando'); render(); },
   quandoHand(v) {
     // Sind alle eingetragen, gehört der Tipp schon zur nächsten Runde.
     if (db.quando.draft && !missingPlayers(db.quando).length) return ACTIONS.askKnocker(v);
@@ -1103,7 +1202,8 @@ const ACTIONS = {
   askKnocker(next) {
     const g = db.quando, finish = id => {
       g.draft.knocker = id; commitDraft(g); save('quando'); render();
-      if (next && !quandoFinished(g)) ACTIONS.quandoHand(next);
+      if (next === 'end') ACTIONS.endGame();
+      else if (next && !quandoFinished(g)) ACTIONS.quandoHand(next);
     };
     menu([...g.players.map(p => [`${p.name} (${quandoHand(g.draft.entries[p.id])})`, 'person', () => finish(p.id)]),
       [t('Nobody (only zeros in hand)'), '', () => finish(null)]], t('Who knocked?'), t('5 penalty points if someone else has as few or fewer points.'));
@@ -1111,7 +1211,7 @@ const ACTIONS = {
   saveQuando() { upsert(db.quando.rounds, ui.sheet.round); save('quando'); closeSheet(); },
   deleteQuando() {
     const id = ui.sheet.round.id;
-    confirmThen(t('Delete this round?'), t('Delete Round'), () => { db.quando.rounds = db.quando.rounds.filter(r => r.id !== id); save('quando'); closeSheet(); });
+    confirmThen(t('Delete this round?'), t('Delete Round'), () => { db.quando.rounds = db.quando.rounds.filter(r => r.id !== id); if (!db.quando.rounds.length) delete db.quando.ended; save('quando'); closeSheet(); });
   },
 
   // Punktespiele
@@ -1119,7 +1219,14 @@ const ACTIONS = {
     const names = validNames(ui.tab);
     if (names.length < 2) return;
     rememberNames(names);
-    store().game = { mode: ui.tab, players: makePlayers(names), rounds: [], chefDepp: ui.tab === 'lowest' && db.settings.chefDepp };
+    // Wer heute schon mitgespielt hat, behält seine Siege in der Abendstatistik.
+    const s = store(), known = s.evening ? eveningPlayers(s.evening) : [];
+    const players = makePlayers(names).map(p => {
+      const i = known.findIndex(k => sameName(k.name, p.name));
+      return i < 0 ? p : known.splice(i, 1)[0];
+    });
+    delete s.setup;
+    s.game = { mode: ui.tab, players: clone(players), rounds: [], chefDepp: ui.tab === 'lowest' && db.settings.chefDepp };
     resetDraft(ui.tab); save(ui.tab); render(); scrollTo(0, 0);
   },
   scoreMenu() {
@@ -1129,6 +1236,7 @@ const ACTIONS = {
       t('New Evening'), () => {
         if (s.evening?.games.length) s.archive.unshift(s.evening);
         s.evening = s.game = null;
+        delete s.setup;
         ui.nav[ui.tab] = [];
         save(ui.tab); render();
       }), true];
@@ -1139,11 +1247,6 @@ const ACTIONS = {
     if (s.game?.rounds.length) finishGame(s);
     s.game = { mode: from.mode, players: clone(from.players), rounds: [], chefDepp: from.chefDepp };
     save(ui.tab); render(); scrollTo(0, 0);
-  },
-  finishGame() {
-    const s = store();
-    menu([[t('Finish Game'), 'flag', () => { finishGame(s); save(ui.tab); render(); scrollTo(0, 0); }]],
-      t('Finish this game after %lld rounds?', s.game.rounds.length), t('The result is saved in the evening statistics.') + (s.game.draft ? ' ' + t('The round in progress is not counted.') : ''));
   },
   scoreStats() { openSheet({ type: 'stats' }); },
   openEvening(v) { (ui.nav[ui.tab] ??= []).push({ evening: v }); render(); },
