@@ -534,10 +534,11 @@ function julePage() {
         <h2 class="name">${esc(s.players.find(p => p.id === g.loser)?.name ?? '')}</h2><p class="muted">${T('loses the game and gives a round of beer!')}</p>
         ${Jule.durchmarsch(s) ? `<p class="small b c-orange">${T('Durchmarsch – lost both halves')}</p>` : ''}${button('juleNext', '', 'main-btn auto', T('Next Game'))}</div>`
     : `<div class="card accent row" style="align-items:flex-start"><div class="grow"><h2>${T({ firstHalf: 'First Half', secondHalf: 'Second Half', finale: 'Finale' }[g.phase])}</h2>
-        <p class="b muted num">${T('Pot: %lld', Jule.pot(s))}</p>${g.phase === 'finale' ? `<p class="small muted">${T('Only the two half losers play the finale.')}</p>` : ''}</div>
+        <p class="b muted num">${T('Pot: %lld', Jule.pot(s))}</p>${g.phase === 'finale' ? `<p class="small muted">${T('%@ play for the whole game.', list(Jule.participants(s).map(p => p.name)))}</p>` : ''}</div>
         <div class="tower" style="height:${towerHeight()}px" aria-hidden="true">${plateSVG}<div data-mats="pot">${matHTML('pot')}</div></div></div>`;
   const cards = s.players.map(p => {
-    const can = !finished && active.includes(p), lost = g.halfLosers.flatMap((id, i) => id === p.id ? [i] : []);
+    // Nach dem Spiel zählt nur noch das verlorene Spiel, die Hälften stehen wieder auf 0.
+    const can = !finished && active.includes(p), lost = finished ? [] : g.halfLosers.flatMap((id, i) => id === p.id ? [i] : []);
     const name = `<span class="name">${esc(p.name)}</span>`;
     return `<div class="card stack ${finished || can ? '' : 'dim'}" style="gap:8px${can ? ';cursor:pointer' : ''}" ${can ? `data-a="quick" data-v="${p.id}"` : ''}>
       <div class="row">${can ? button('quick', p.id, 'grow b', `${name} ${icon('tap', 'muted')}`, `aria-label="${esc(p.name)}: ${T('Give beer mats')}" style="min-height:36px"`) : `<span class="grow b">${name}</span>`}

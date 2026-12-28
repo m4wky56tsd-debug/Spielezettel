@@ -1,6 +1,7 @@
 // Texte aus Localizable.xcstrings (Schlüssel = englischer Originaltext).
 const STRINGS = {
  "en": {
+  "%@ play for the whole game.": "%@ play for the whole game.",
   "Symbol for lost halves": "Symbol for lost halves",
   "Flag": "Flag",
   "Thumbs down": "Thumbs down",
@@ -87,6 +88,7 @@ const STRINGS = {
   "The file could not be saved.": "The file could not be saved."
  },
  "de": {
+  "%@ play for the whole game.": "%@ spielen das Gesamtspiel aus.",
   "Symbol for lost halves": "Symbol für verlorene Hälften",
   "Flag": "Fahne",
   "Thumbs down": "Daumen runter",
@@ -259,7 +261,6 @@ const STRINGS = {
   "Number Cards": "Zahlenkarten",
   "Number of beer mats": "Anzahl Bierdeckel",
   "Off": "Kein Ton",
-  "Only the two half losers play the finale.": "Nur die Verlierer der beiden Hälften spielen das Finale.",
   "Overall winner of the evening": "Gesamtsieger des Abends",
   "Overall winners of the evening": "Gesamtsieger des Abends",
   "Past Evenings": "Vergangene Abende",
