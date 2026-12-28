@@ -2,7 +2,7 @@
 // Knöpfe tragen data-a="aktion" data-v="wert", Eingabefelder data-i="aktion".
 
 // ---------- Zustand und Speicher ----------
-const DEFAULT_SETTINGS = { language: 'system', entryMode: 'throws', sound: 'tone', tone: 'fanfare', fileName: '', chefDepp: false };
+const DEFAULT_SETTINGS = { language: 'system', entryMode: 'throws', sound: 'tone', tone: 'fanfare', fileName: '', chefDepp: false, matGlass: 'mug', matPrint: 'red', matPaper: 'cream' };
 const read = (key, fallback, area = 'localStorage') => {
   try { return JSON.parse(window[area].getItem('notizblock.' + key)) ?? fallback; } catch { return fallback; }
 };
@@ -66,6 +66,7 @@ const ICONS = {
   gift: '<path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C8 7 7 3 9.500 3S12 7 12 7s0-4 2.500-4S16 7 12 7z"/>',
   note: '<path d="M9 18V5l10-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>',
   mug: '<path d="M5 6h11v14H5zM16 9h2.500a1.500 1.500 0 0 1 1.500 1.500v4a1.500 1.500 0 0 1-1.500 1.500H16"/>',
+  chat: '<path d="M4 20l1.300-4A8 8 0 1 1 8.300 18.800zM9 9c0 3.500 2.500 6 6 6"/>',
   crownLine: '<path d="M4 18 3 7l5 4 4-6 4 6 5-4-1 11z"/>',
   thumbLine: '<path d="M7 4v10H4V4zM7 14l4 7c1.500 0 2.500-1 2.500-2.500V15H19a1.500 1.500 0 0 0 1.500-1.800l-1.500-7.500A2 2 0 0 0 17 4H7"/>',
 };
@@ -100,10 +101,10 @@ const fab = (action, iconName, label) => button(action, '', 'main-btn fab', icon
 const date = (value, options) => esc(new Date(value).toLocaleString(lang, options));
 
 const page = ({ title, left = '', right = '', body, foot = '' }) => ({
-  html: `<div class="bar"><div>${left}</div><div>${right}</div></div><h1 class="title">${title}</h1>${body}${foot}`,
+  html: `<header class="top"><div class="bar">${left}<h1>${title}</h1>${right}</div></header><div class="content">${body}</div>${foot}`,
   fab: !!foot,
 });
-const backBtn = () => button('back', '', 'back', icon('left') + T('Back'));
+const backBtn = () => roundBtn('back', 'left', T('Back'));
 const sheetPage = ({ title, left = '<span></span>', right = '', body, half }) => ({
   html: `<div class="sheet-bar">${left}<h1>${title}</h1>${right}</div><div class="sheet-body">${body}</div>`, half,
 });
@@ -119,7 +120,9 @@ function rememberNames(names) {
   db.names = [...fresh, ...db.names.filter(k => !fresh.some(n => sameName(n, k)))].slice(0, 50);
   save('names');
 }
-const suggestionsFor = id => db.names.filter(n =>
+// Gespeichert wird nach letzter Verwendung, angezeigt alphabetisch.
+const sortedNames = () => [...db.names].sort((a, b) => a.localeCompare(b, lang));
+const suggestionsFor = id => sortedNames().filter(n =>
   !ui.draft[ui.tab].some(e => e.id !== id && sameName(e.name.trim(), n)));
 
 function playersSection() {
@@ -134,7 +137,70 @@ function playersSection() {
 }
 const startBtn = action => button(action, '', 'main-btn', T('Start Game'), `id="start" ${validNames(ui.tab).length < 2 ? 'disabled' : ''}`);
 
+// ---------- Offene Runde (Werten per Tipp auf den Namen) ----------
+// game.draft sammelt die Runde, bis alle gewertet sind; dann wandert sie nach game.rounds.
+const draftValues = g => g.draft?.entries ?? g.draft?.points ?? {};
+const missingPlayers = g => g.players.filter(p => !(p.id in draftValues(g)));
+/** Nächster Spieler ohne Wertung, reihum nach dem angegebenen. */
+function nextPlayer(g, id) {
+  const i = g.players.findIndex(p => p.id === id), rest = [...g.players.slice(i + 1), ...g.players.slice(0, i)];
+  return rest.find(p => !(p.id in draftValues(g)));
+}
+function commitDraft(g) {
+  if (!g.draft || missingPlayers(g).length) return;
+  g.rounds.push(g.draft);
+  g.draft = null;
+}
+const openChip = (value, isPlace) => value == null
+  ? `<span class="chip">${icon('pencil')}</span>`
+  : `<span class="chip on num">${icon('check')}${isPlace ? T('Place %lld', value) : (value > 0 ? '+' : '') + value}</span>`;
+const tapHint = (round, g) => {
+  const done = g.players.length - missingPlayers(g).length;
+  return `<p class="hint">${done ? T('Round %lld: %lld of %lld scored', round, done, g.players.length) : T('Tap a name to score round %lld.', round)}</p>`;
+};
+const closeRoundFab = g => g.draft && !g.chefDepp && missingPlayers(g).length
+  ? fab('closeRound', 'check', T('Finish round %lld', g.rounds.length + 1)) : '';
+const nextBtn = (action, g, id) => {
+  const next = nextPlayer(g, id);
+  return button(action, '', 'main-btn', next ? `<span class="name">${T('Next: %@', next.name)}</span>${icon('right')}` : icon('check') + T('Finish round %lld', g.rounds.length + 1), 'id="next"');
+};
+
+// ---------- WhatsApp ----------
+const shareLink = text => `<a class="main-btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">${icon('chat')}${T('Send via WhatsApp')}</a>`;
+const day = value => new Date(value).toLocaleDateString(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const names = players => list(players.map(p => p.name));
+
+function flipShareText(g) {
+  const rows = g.players.map(p => ({ p, total: flipTotal(g, p.id) })).sort((a, b) => b.total - a.total);
+  return [`🃏 *${t(editionOf(g.edition).title)}* – ${day(Date.now())}`,
+    flipFinished(g) ? `🏆 ${names(flipLeaders(g))}` : t('Score after %lld rounds', g.rounds.length), '',
+    ...rows.map(x => `${1 + rows.filter(y => y.total > x.total).length}. ${x.p.name}: ${x.total}`)].join('\n');
+}
+function eveningShareText(e) {
+  const mode = e.games[0].game.mode, leaders = eveningLeaders(e), wins = p => winsOf(e, p.id);
+  return [`🎯 *${t(MODES[mode].title)}* – ${day(e.startedAt)}`,
+    `🏆 ${t(leaders.length > 1 ? 'Overall winners of the evening' : 'Overall winner of the evening')}: *${names(leaders)}*`, '',
+    `*${t('Games won')}*`, ...eveningPlayers(e).sort((a, b) => wins(b) - wins(a)).map(p => `${p.name}: ${wins(p)}`),
+    ...e.games.flatMap((f, i) => ['', `*${t('Game %lld', i + 1)}* (${t('%lld rounds', f.game.rounds.length)})`,
+      ...standings(f.game).map(s => `${s.place}. ${s.player.name}: ${s.total}`)])].join('\n');
+}
+function juleShareText(s) {
+  const played = Jule.played(s), lost = p => Jule.lost(s, p.id);
+  return [`🎲 *${t(VARIANTS.find(v => v.id === s.variant).title)}* – ${day(s.startedAt ?? Date.now())}`,
+    `${t('Games played')}: ${played}`, '',
+    ...[...s.players].sort((a, b) => lost(a) - lost(b)).map(p => {
+      const open = s.beers.filter(b => b.loser === p.id && !b.given).length;
+      return `${p.name}: ${t('Won: %lld', played - lost(p))}, ${t('Lost: %lld', lost(p))}${open ? ` ${'🍺'.repeat(Math.min(open, 10))}` : ''}`;
+    }), '', `🍺 ${t('Rounds still open')}: ${Jule.openBeers(s)}`].join('\n');
+}
+
 // ---------- Flip 7 ----------
+// Eigene Karten in den Farben des Originals: jede Zahl hat ihre Farbe.
+const CARD_COLORS = ['#D6187F', '#9A8F86', '#CFCB1E', '#D01F4B', '#3BA9CF', '#3E9B4A', '#A02A9C', '#D9706B', '#7DBF6A', '#EE8A22', '#D3202B', '#7286CF', '#8C7F78', '#1F86C8'];
+const CARD_WORDS = {
+  de: ['Null', 'Eins', 'Zwei', 'Drei', 'Vier', 'Fünf', 'Sechs', 'Sieben', 'Acht', 'Neun', 'Zehn', 'Elf', 'Zwölf', 'Dreizehn'],
+  en: ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen'],
+};
 function flipPage() {
   const g = db.flip;
   if (!g) return page({
@@ -146,14 +212,16 @@ function flipPage() {
 
   const totals = Object.fromEntries(g.players.map(p => [p.id, flipTotal(g, p.id)]));
   const leaders = flipLeaders(g), done = flipFinished(g), n = g.rounds.length;
+  const open = g.draft ? flipRoundScores(g, g.draft) : {};
   const winner = done ? `<section class="card winner group">${icon('trophy', 'c-yellow')}
       <p class="big name">${nameList(leaders)}</p><p class="muted">${T(leaders.length > 1 ? 'share the win!' : 'wins the game!')}</p>
       ${button('flipRematch', '', 'main-btn auto', T('Rematch'))}</section>` : '';
   const scores = [...g.players].sort((a, b) => totals[b.id] - totals[a.id]).map(p => {
     const total = totals[p.id], width = Math.min(100, Math.max(0, total / g.target * 100));
-    return `<div class="pad" data-flip="${p.id}"><div class="row">
-        ${n && leaders.includes(p) ? icon('crown', 'c-yellow') : ''}<span class="grow b name">${esc(p.name)}</span><span class="big num">${total}</span></div>
-      <div class="progress"><i style="width:${width}%;${total >= g.target ? 'background:var(--green)' : ''}"></i></div></div>`;
+    const html = `<span class="row">${n && leaders.includes(p) ? icon('crown', 'c-yellow') : ''}<span class="grow b name">${esc(p.name)}</span>
+        ${done ? '' : openChip(g.draft?.entries[p.id] ? open[p.id] : null)}<span class="big num">${total}</span></span>
+      <span class="progress"><i style="width:${width}%;${total >= g.target ? 'background:var(--green)' : ''}"></i></span>`;
+    return done ? `<div class="pad" data-flip="${p.id}">${html}</div>` : button('scoreHand', p.id, 'pad', html, `data-flip="${p.id}"`);
   }).join('');
   const rounds = g.rounds.map((r, i) => {
     const points = flipRoundScores(g, r);
@@ -166,15 +234,15 @@ function flipPage() {
   return page({
     title: T('Round %lld', n + 1),
     left: roundBtn('flipMenu', 'more', T('Game')),
-    body: winner + group(T('Scores'), scores, `${T(editionOf(g.edition).title)}<br>${T('First to %lld – the round is always finished.', g.target)}`)
-      + (n ? group(T('Rounds'), rounds) : ''),
-    foot: done ? '' : fab('newFlipRound', 'plus', T('Score Round %lld', n + 1)),
+    body: winner + (done ? '' : tapHint(n + 1, g)) + group(T('Scores'), scores, `${T(editionOf(g.edition).title)}<br>${T('First to %lld – the round is always finished.', g.target)}`)
+      + (n ? group(T('Rounds'), rounds) + shareLink(flipShareText(g)) : ''),
+    foot: closeRoundFab(g),
   });
 }
 
 function flipSheet(s) {
   const g = db.flip, entryOf = id => s.round.entries[id] ?? newEntry();
-  if (s.sub) return handEditor(g, g.players.find(p => p.id === s.sub), entryOf(s.sub));
+  if (s.sub) return handEditor(s, g, g.players.find(p => p.id === s.sub), entryOf(s.sub));
   const points = flipRoundScores(g, s.round), exists = g.rounds.some(r => r.id === s.round.id);
   const summary = e => {
     if (e.manual !== null) return T('Typed score');
@@ -192,11 +260,12 @@ function flipSheet(s) {
   });
 }
 
-function handEditor(g, p, entry) {
+function handEditor(s, g, p, entry) {
   const ed = editionOf(g.edition), h = entry.hand, manual = entry.manual !== null;
-  const tile = (set, value, label, on, color, attrs = '') => button('card', `${set}:${value}`, 'tile line num', label,
-    `style="--c:var(--${color})" aria-label="${T('Card %@', label)}" ${pressed(on)} ${attrs}`);
-  const tiles = html => `<div class="pad"><div class="tiles">${html}</div></div>`;
+  const tile = (set, value, label, on, kind, attrs = '') => button('card', `${set}:${value}`, 'pcard num ' + kind,
+    `<span class="fig l${String(label).length}">${label}</span><span class="word">${typeof label === 'number' ? CARD_WORDS[lang][label] : 'Flip 7'}</span>`,
+    `${typeof label === 'number' ? `style="--n:${CARD_COLORS[label]}"` : ''} aria-label="${T('Card %@', label)}" ${pressed(on)} ${attrs}`);
+  const tiles = html => `<div class="pad"><div class="cards">${html}</div></div>`;
   const status = manual ? '' : h.busted ? `<p class="b c-red">${T('BUST')}</p>`
     : isFlip7(h) ? `<p class="b c-green">${T('FLIP 7! +15')}</p>`
     : `<p class="muted">${T('%lld of 7 number cards', flip7Count(h))}</p>`;
@@ -210,14 +279,14 @@ function handEditor(g, p, entry) {
     const wrapped = wrappedOf(h);
     body += group('', toggle('busted', '', h.busted, T('Busted'), '#C92A2A'),
       ed.brutal ? T('Brutal mode: minus cards given to a busted player still count.') : '');
-    body += group(T('Number Cards'), tiles(ed.numbers.map(n => tile('numbers', n, n, h.numbers.includes(n), 'blue')).join(''))
+    body += group(T('Number Cards'), tiles(ed.numbers.map(n => tile('numbers', n, n, h.numbers.includes(n), '')).join(''))
       + (ed.vengeance && h.numbers.includes(13) ? toggle('second13', '', h.secondThirteen, T('Second 13 (with Lucky 13)')) : ''),
       ed.vengeance ? T('The 0 makes the round worth 0 – only a Flip 7 still scores 15.') : '');
     body += group(T('Modifiers'), tiles([2, 4, 6, 8, 10].map(n => ed.vengeance
-      ? tile('minus', n, '−' + n, h.minus.includes(n), 'purple') : tile('plus', n, '+' + n, h.plus.includes(n), 'orange')).join('')
-      + (ed.vengeance ? tile('divideByTwo', '', '÷2', h.divideByTwo, 'purple') : tile('timesTwo', '', '×2', h.timesTwo, 'orange'))));
+      ? tile('minus', n, '−' + n, h.minus.includes(n), 'minus') : tile('plus', n, '+' + n, h.plus.includes(n), 'plus')).join('')
+      + (ed.vengeance ? tile('divideByTwo', '', '÷2', h.divideByTwo, 'minus') : tile('timesTwo', '', '×2', h.timesTwo, 'plus'))));
     if (ed.gifts) body += group(T('Gifts'), (h.numbers.length
-      ? tiles([...h.numbers].sort((a, b) => a - b).map(n => tile('wrapped', n, n, wrapped.includes(n), 'green',
+      ? tiles([...h.numbers].sort((a, b) => a - b).map(n => tile('wrapped', n, n, wrapped.includes(n), 'gift',
         !wrapped.includes(n) && wrapped.length >= MAX_GIFT_WRAPS ? 'disabled' : '')).join(''))
       : `<div class="muted">${T('Choose number cards first.')}</div>`)
       + toggle('giftCard', '', h.giftCard, icon('gift') + ' ' + T('Gift Card (+10)')),
@@ -227,7 +296,9 @@ function handEditor(g, p, entry) {
         `<option value="${o.id}" ${o.id === h.penaltyTarget ? 'selected' : ''}>${T('−15 for %@', o.name)}</option>`).join('')}</select></div>`,
       T('Brutal mode: keep the 15 points or take them from another player.'));
   }
-  return sheetPage({ title: esc(p.name), left: button('sheetBack', '', 'back', icon('left') + T('Back')), body });
+  return s.quick
+    ? sheetPage({ title: esc(p.name), left: cancelBtn(), right: saveBtn('saveHand'), body: body + nextBtn('nextHand', { ...g, draft: s.round }, p.id) })
+    : sheetPage({ title: esc(p.name), left: button('sheetBack', '', 'back', icon('left') + T('Back')), body });
 }
 
 // ---------- Höchste / niedrigste Punktzahl ----------
@@ -259,7 +330,7 @@ function scorePage(mode) {
 
   if (s.evening?.games.length) return page({
     title: T(info.title), left: menu,
-    body: `<div class="stack"><h2>${T('Game %lld finished', s.evening.games.length)}</h2>${summaryCard(s.evening.games.at(-1))}
+    body: `<div class="stack">${summaryCard(s.evening.games.at(-1), T('Game %lld finished', s.evening.games.length))}
       <h2>${T('Evening Statistics')}</h2>${eveningStats(s.evening)}</div>`,
     foot: fab('scoreRematch', 'redo', T('Rematch (same players)')),
   });
@@ -280,28 +351,28 @@ function scorePage(mode) {
 
 function scoreBoard(s, info, menu) {
   const g = s.game, n = g.rounds.length, last = g.rounds.at(-1), titles = last ? roundTitles(g, last) : {};
-  const cards = standings(g).map(({ player: p, total, place: pl, movement: m }) => `<div class="card row" data-flip="${p.id}">${place(pl)}
+  const cards = standings(g).map(({ player: p, total, place: pl, movement: m }) => button('scoreOne', p.id, 'card row', `${place(pl)}
     <div class="grow"><div class="flow"><span class="b name">${esc(p.name)}</span>${titles[p.id] ? badge(titles[p.id]) : ''}</div>
       <div class="flow small muted">${last ? `<span>${T(g.chefDepp ? 'Last round: place %lld' : 'Last round: %lld', last.points[p.id] ?? 0)}</span>` : ''}
       ${m ? `<span class="b ${m > 0 ? 'c-green' : 'c-red'}" role="img" aria-label="${T(m > 0 ? 'Up %lld places' : 'Down %lld places', Math.abs(m))}">${icon(m > 0 ? 'arrowUp' : 'arrowDown')}${Math.abs(m)}</span>` : ''}</div></div>
-    <span class="big num">${total}</span></div>`).join('');
+    ${openChip(g.draft?.points[p.id], g.chefDepp)}<span class="big num">${total}</span>`, `data-flip="${p.id}"`)).join('');
   const rounds = g.rounds.map((r, i) => button('editScore', r.id, 'round-row',
     `<span class="lead">${T('Round %lld', i + 1)}</span>${roundResults(g, r)}${icon('pencil', 'muted')}`)).reverse().join('');
   return page({
     title: T(info.title), left: menu,
     right: (s.evening?.games.length ? roundBtn('scoreStats', 'chart', T('Evening Statistics')) : '')
       + roundBtn('finishGame', 'flag', T('Finish Game'), n ? '' : 'disabled'),
-    body: `<div class="stack"><div class="row" style="padding:0 4px"><div class="grow"><div class="big">${T('Round %lld', n + 1)}</div>
+    body: `<div class="stack"><div class="card row"><div class="grow"><div class="big">${T('Round %lld', n + 1)}</div>
         <div class="muted small">${T('Game %lld of the evening', (s.evening?.games.length ?? 0) + 1)}</div></div>
         ${g.chefDepp ? `<span class="small b c-yellow">${icon('crown')} ${T('Boss & Dunce')}</span>` : ''}</div>
-      ${cards}${n ? `<div class="card"><h3>${T('Rounds')}</h3><div class="lines">${rounds}</div></div>` : ''}</div>`,
-    foot: fab('newScoreRound', 'plus', T('Score Round %lld', n + 1)),
+      ${tapHint(n + 1, g)}${cards}${n ? `<div class="card"><h3>${T('Rounds')}</h3><div class="lines">${rounds}</div></div>` : ''}</div>`,
+    foot: closeRoundFab(g),
   });
 }
 
-function summaryCard(f) {
+function summaryCard(f, heading = '') {
   const g = f.game;
-  return `<div class="card"><div class="row">${icon('crown', 'c-yellow')}<div class="grow"><div class="b name" style="font-size:22px">${nameList(winnersOf(f))}</div>
+  return `<div class="card">${heading ? `<h3 class="muted" style="margin-bottom:8px">${heading}</h3>` : ''}<div class="row">${icon('crown', 'c-yellow')}<div class="grow"><div class="b name" style="font-size:22px">${nameList(winnersOf(f))}</div>
       <div class="small muted">${T('wins after %lld rounds', g.rounds.length)}</div></div>
       <span class="small muted">${date(f.finishedAt, { hour: '2-digit', minute: '2-digit' })}</span></div>
     <div class="lines" style="margin-top:6px">${standings(g).map(s => {
@@ -322,7 +393,7 @@ function eveningStats(e) {
     <div class="card"><h3>${T('Games won')}</h3><div class="lines">${eveningPlayers(e).sort((a, b) => wins(b) - wins(a)).map(p =>
       `<div class="row"><span class="grow name">${esc(p.name)}</span><span style="flex:none">${icon('trophy', 'c-yellow').repeat(Math.min(wins(p), 8))}</span><span class="b num">${wins(p)}</span></div>`).join('')}</div></div>
     <div class="card"><h3>${T('Games')}</h3><div class="lines">${e.games.map((f, i) => button('openGame', `${e.id}:${f.id}`, 'row', `<span class="lead">${T('Game %lld', i + 1)}</span>
-      <span class="grow name">${icon('crown', 'c-yellow')} ${nameList(winnersOf(f))}</span><span class="small muted">${T('%lld rounds', f.game.rounds.length)}</span>${icon('right', 'muted')}`, 'style="width:100%"')).reverse().join('')}</div></div></div>`;
+      <span class="grow name">${icon('crown', 'c-yellow')} ${nameList(winnersOf(f))}</span><span class="small muted">${T('%lld rounds', f.game.rounds.length)}</span>${icon('right', 'muted')}`, 'style="width:100%"')).reverse().join('')}</div></div>${shareLink(eveningShareText(e))}</div>`;
 }
 
 /** Leeres Feld = 0, ungültig = null */
@@ -357,6 +428,24 @@ function scoreSheet(s) {
   });
 }
 
+/** Wertung eines einzelnen Spielers in der offenen Runde. */
+function oneSheet(s) {
+  const g = store().game, p = g.players.find(x => x.id === s.player), points = g.draft?.points ?? {}, round = T('Round %lld', g.rounds.length + 1);
+  if (g.chefDepp) return sheetPage({
+    half: true, title: esc(p.name), left: cancelBtn(),
+    body: `<h3 class="center" style="margin-bottom:12px">${round}</h3><div class="tiles" style="--h:64px;grid-template-columns:repeat(${Math.min(g.players.length, 4)},1fr)">${range(1, g.players.length).map(n => {
+      const holder = g.players.find(x => x.id !== p.id && points[x.id] === n);
+      return button('setPlace', n, 'tile num ' + (holder ? 'taken' : ''), `${n}${holder ? `<small class="name">${esc(holder.name)}</small>` : ''}`, `aria-label="${T('Place %lld', n)}" ${pressed(points[p.id] === n)}`);
+    }).join('')}</div><p class="small muted" style="margin-top:12px">${T('Tap the place. It is saved right away.')}</p>`,
+  });
+  const valid = parsePoints(s.text) !== null;
+  return sheetPage({
+    half: true, title: esc(p.name), left: cancelBtn(), right: saveBtn('saveOne', valid),
+    body: `<h3 class="center">${round}</h3><div class="row" style="margin:12px 0 18px">${button('sign', 'one', 'sign', '±', `aria-label="${T('Change sign')}"`)}
+      <input class="points wide num ${valid ? '' : 'bad'}" style="font-size:30px!important;min-height:60px" id="one" data-i="one" value="${esc(s.text)}" placeholder="0" inputmode="numeric" autocomplete="off" enterkeyhint="next" aria-label="${T('Points')}"></div>${nextBtn('nextOne', g, p.id)}`,
+  });
+}
+
 function statsSheet(s) {
   const e = store().evening, index = e.games.findIndex(g => g.id === s.sub);
   return index >= 0
@@ -371,11 +460,44 @@ const beerSVG = `<svg viewBox="0 0 34 44" aria-hidden="true"><path d="M26 14h3a4
 const shotSVG = `<svg viewBox="0 0 24 32" aria-hidden="true"><path d="M1 1h22l-3.500 30h-15z" fill="#FFFFFF80"/><path d="M2.300 11.500h19.400L19.500 31h-15z" fill="#EDA02E"/><path d="M4.100 27.500h15.800l-.400 3.500h-15z" fill="#80808080"/><path d="M1 1h22l-3.500 30h-15z" fill="none" stroke="#8C8C8C" stroke-width="1.500" stroke-linejoin="round"/></svg>`;
 const plateSVG = `<svg class="plate" viewBox="0 0 74 24" aria-hidden="true"><ellipse cx="37" cy="14" rx="37" ry="10" fill="#734A26"/><ellipse cx="37" cy="10" rx="37" ry="10" fill="#B07A48"/><ellipse cx="37" cy="10" rx="23" ry="6.500" fill="#1C120A" stroke="#734A26" stroke-width="1.500"/></svg>`;
 
+// Gläser in einem 24er-Raster: Bierfläche, Schaum, Umriss
+const GLASSES = {
+  mug: { name: 'Mug', beer: 'M5 8h10v12H5z', foam: 'M4 8a2.500 2.500 0 0 1 2-4c1-2 4-2 5 0 3-1 5 1 5 4z', line: 'M5 8v12h10V8M15 10h3a1.500 1.500 0 0 1 1.500 1.500v4A1.500 1.500 0 0 1 18 17h-3' },
+  pils: { name: 'Pilsner tulip', beer: 'M7 7h10c0 5-1.500 8-4 9h-2c-2.500-1-4-4-4-9z', foam: 'M6.500 7c0-3 2-4 3.500-3.500C11 2 13 2 14 3.500c1.500-.500 3.500.500 3.500 3.500z', line: 'M7 7c0 5 1.500 8 4 9h2c2.500-1 4-4 4-9M12 16v5M8.500 21.500h7' },
+  weizen: { name: 'Wheat beer glass', beer: 'M7 7h10c0 4-2.500 5-2.500 9l.5 5H9l.5-5C9.500 12 7 11 7 7z', foam: 'M6.500 7C6 4 8 2.500 10 3c1-1.500 3-1.500 4 0 2-.500 4 1 3.500 4z', line: 'M7 7c0 4 2.500 5 2.500 9L9 21h6l-.5-5c0-4 2.500-5 2.500-9' },
+  stange: { name: 'Kölsch glass', beer: 'M8.500 7h7v14h-7z', foam: 'M8 7c0-3 1.500-4 4-4s4 1 4 4z', line: 'M8.500 7v14.200h7V7' },
+  willi: { name: 'Tumbler', beer: 'M6 8h12l-1.500 12.500h-9z', foam: 'M5.500 8c0-3 2-4 4-3.500 1.500-1.500 4-1.500 5 0 2-.500 4 .500 4 3.500z', line: 'M6 8l1.500 12.500h9L18 8' },
+  bottle: { name: 'Bottle', beer: 'M10 3h4v5c0 1.500 2 2.500 2 5v8.500H8V13c0-2.500 2-3.500 2-5z', foam: 'M8 14h8v4.500H8z', line: 'M10 3h4v5c0 1.500 2 2.500 2 5v8.500H8V13c0-2.500 2-3.500 2-5z' },
+};
+const PRINTS = { red: '#BD2121', orange: '#C9590B', gold: '#A87400', green: '#1F6B43', blue: '#1D56A8', purple: '#7A2E8E', pink: '#C2307A', black: '#2B2B2B' };
+const PAPERS = { cream: '#F5E6C2', white: '#FFFFFF', kraft: '#D9B27C', mint: '#CFE8D8', sky: '#D3E4F5', slate: '#2E3532' };
+const glassSVG = id => { const g = GLASSES[id] ?? GLASSES.mug; return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${g.beer}" fill="#F0A92B"/><path d="${g.foam}" fill="#fff" stroke="currentColor" stroke-width="1"/><path d="${g.line}" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></svg>`; };
+function applyMatDesign() {
+  const s = db.settings, dark = s.matPaper === 'slate', style = document.documentElement.style;
+  style.setProperty('--mat-paper', PAPERS[s.matPaper]);
+  // Auf dem dunklen Deckel wird heller gedruckt, damit alles lesbar bleibt.
+  style.setProperty('--mat-print', dark ? (s.matPrint === 'black' ? '#F5E6C2' : `color-mix(in srgb, ${PRINTS[s.matPrint]} 55%, white)`) : PRINTS[s.matPrint]);
+}
+const mat = attrs => `<i class="mat" ${attrs}>${glassSVG(db.settings.matGlass)}</i>`;
+function designSheet() {
+  const s = db.settings;
+  const swatches = (key, colors, labels) => `<div class="pad"><div class="swatches">${Object.entries(colors).map(([id, c]) =>
+    button('matDesign', `${key}:${id}`, 'swatch', s[key] === id ? icon('check') : '', `style="background:${c};color:${id === 'slate' || key === 'matPrint' ? '#fff' : '#222'}" aria-label="${T(labels[id])}" title="${T(labels[id])}" ${pressed(s[key] === id)}`)).join('')}</div></div>`;
+  return sheetPage({
+    title: T('Beer mat design'), right: doneBtn(),
+    body: `<div class="center" style="margin-bottom:18px">${mat('style="--s:150px;margin:0 auto"')}</div>`
+      + group(T('Glass'), `<div class="pad"><div class="tiles" style="--w:92px;gap:8px">${Object.entries(GLASSES).map(([id, g]) =>
+        button('matDesign', `matGlass:${id}`, 'tile glass', `${glassSVG(id)}<small>${T(g.name)}</small>`, pressed(s.matGlass === id))).join('')}</div></div>`)
+      + group(T('Print color'), swatches('matPrint', PRINTS, { red: 'Red', orange: 'Orange', gold: 'Gold', green: 'Green', blue: 'Blue', purple: 'Purple', pink: 'Pink', black: 'Black' }))
+      + group(T('Mat color'), swatches('matPaper', PAPERS, { cream: 'Cream', white: 'White', kraft: 'Cardboard', mint: 'Mint', sky: 'Light blue', slate: 'Slate' })),
+  });
+}
+
 let matOwners = [], matRun = 0;
 const matsOf = owner => matOwners.flatMap((o, i) => o === owner ? [i] : []);
 const matHTML = owner => matsOf(owner).map((m, i) => owner === 'pot'
   ? `<i class="lying" data-flip="m${m}" style="bottom:${8 + i * 4}px"></i>`
-  : `<i class="mat" data-flip="m${m}">${icon('mug')}</i>`).join('');
+  : mat(`data-flip="m${m}"`)).join('');
 const towerHeight = () => 38 + Math.max(0, matsOf('pot').length - 1) * 4;
 
 function julePage() {
@@ -526,7 +648,7 @@ function juleStatsSheet() {
         return `<div class="card stack" style="gap:10px"><div class="flow"><span class="b name grow">${esc(p.name)}</span><span class="small b c-green">${icon('trophy')} ${T('Won: %lld', Jule.played(s) - lost)}</span><span class="small b c-red">${icon('flagFill')} ${T('Lost: %lld', lost)}</span></div>
           ${beers.length ? `<div class="flow">${beers.map(b => button('beer', b.id, `beer ${b.given ? 'given' : ''} ${b.id === justGiven ? 'pour' : ''}`, beerSVG, `aria-label="${T(b.given ? 'Round of beer given' : 'Round of beer open')}" title="${T('Tap to change')}"`)).join('')}</div>` : `<p class="small muted">${T('No rounds of beer owed')}</p>`}</div>`;
       }).join('')}
-      <p class="small muted" style="padding:0 4px">${T('Every lost game costs a round of beer. Tap a beer glass once the round has been given.')}</p></div>`,
+      <p class="small muted" style="padding:0 4px">${T('Every lost game costs a round of beer. Tap a beer glass once the round has been given.')}</p>${shareLink(juleShareText(s))}</div>`,
   });
 }
 
@@ -539,9 +661,10 @@ function settingsPage() {
     title: T('Settings'),
     body: group(T('General settings'), `<label>${icon('globe', 'c-accent')}<span class="grow">${T('Language')}</span>${select('language', s.language, [['system', T('System Language')], ['en', 'English'], ['de', 'Deutsch']])}</label>`)
       + group('Jule / Schocken', button('soundSettings', '', '', `${icon('speaker', 'c-accent')}<span class="grow">${T('Sound for Jule & Aus')}</span>${icon('right', 'muted')}`)
+        + button('openDesign', '', '', `${icon('mug', 'c-accent')}<span class="grow">${T('Beer mat design')}</span>${mat('style="--s:32px;margin:0"')}${icon('right', 'muted')}`)
         + `<label>${icon('pencil', 'c-accent')}<span class="grow">${T('Round entry')}</span>${select('entryMode', s.entryMode, [['throws', T('Throws')], ['mats', T('Beer mats only')]])}</label>`)
       + group(T('Saved players'), db.names.length
-        ? db.names.map(n => `<div>${icon('person', 'c-accent')}<span class="grow name">${esc(n)}</span>${button('forgetName', n, 'x', icon('x'), `aria-label="${T('Remove %@', n)}"`)}</div>`).join('')
+        ? sortedNames().map(n => `<div>${icon('person', 'c-accent')}<span class="grow name">${esc(n)}</span>${button('forgetName', n, 'x', icon('x'), `aria-label="${T('Remove %@', n)}"`)}</div>`).join('')
           + button('forgetAll', '', 'del', icon('trash') + T('Forget saved players'))
         : `<div class="muted">${T('Names are remembered as soon as a game starts.')}</div>`)
       + group(T('About'), `<div><span class="about">${icon('dice')}</span><span><span class="b">Spiele Notizblock</span><span class="sub">${T('Version %@', '1.0')} · Web</span></span></div>`),
@@ -560,7 +683,7 @@ function soundSettings() {
 // ---------- Zeichnen ----------
 const TABS = [['flip', 'cards', 'Flip 7'], ['jule', 'dice', 'Jule'], ['highest', 'up', 'Highest'], ['lowest', 'down', 'Lowest'], ['settings', 'gear', 'Settings']];
 const PAGES = { flip: flipPage, jule: julePage, highest: () => scorePage('highest'), lowest: () => scorePage('lowest'), settings: settingsPage };
-const SHEETS = { flip: flipSheet, score: scoreSheet, stats: statsSheet, juleRound: juleRoundSheet, quick: quickSheet, juleStats: juleStatsSheet };
+const SHEETS = { flip: flipSheet, score: scoreSheet, one: oneSheet, design: designSheet, stats: statsSheet, juleRound: juleRoundSheet, quick: quickSheet, juleStats: juleStatsSheet };
 
 // Zeilen einer Liste zählen relativ zu ihrer Liste, damit sie beim Verschieben nicht abgeschnitten werden.
 const spot = e => {
@@ -589,6 +712,7 @@ let shown = ''; // zuletzt gezeigte Seite, für Scrollposition und Animation
 const scrolls = {};
 function render() {
   setLanguage(db.settings.language);
+  applyMatDesign();
   const active = document.activeElement;
   const focus = active?.id ? '#' + CSS.escape(active.id)
     : active?.dataset?.a ? `[data-a="${active.dataset.a}"][data-v="${CSS.escape(active.dataset.v)}"]` : null;
@@ -649,7 +773,13 @@ const upsert = (rounds, round) => {
 };
 const editEntry = () => ui.sheet.round.entries[ui.sheet.sub] ??= newEntry();
 const flipIn = (array, value) => { const i = array.indexOf(value); if (i < 0) array.push(value); else array.splice(i, 1); };
+/** Bleibt nur ein Spieler ohne Platz übrig, bekommt er den letzten freien. */
+function fillLastPlace(players, places) {
+  const missing = players.filter(p => places[p.id] == null), free = range(1, players.length).filter(x => !Object.values(places).includes(x));
+  if (missing.length === 1 && free.length === 1) places[missing[0].id] = free[0];
+}
 const finishGame = s => {
+  delete s.game.draft; // eine angefangene Runde zählt nicht
   s.evening ??= { id: uid(), startedAt: Date.now(), games: [] };
   s.evening.games.push({ id: uid(), finishedAt: Date.now(), game: s.game });
   s.game = null;
@@ -695,8 +825,28 @@ const ACTIONS = {
     menu([[t('Rematch (same players)'), 'redo', ACTIONS.flipRematch],
       [t('New Game'), 'plus', () => confirmThen(t('Start a new game? The current scores will be lost.'), t('New Game'), () => { db.flip = null; save('flip'); render(); }), true]]);
   },
-  flipRematch() { db.flip.rounds = []; save('flip'); render(); },
-  newFlipRound() { openSheet({ type: 'flip', round: { id: uid(), entries: {} } }); },
+  flipRematch() { db.flip.rounds = []; db.flip.draft = null; save('flip'); render(); },
+  scoreHand(v) { openSheet({ type: 'flip', quick: true, sub: v, round: clone(db.flip.draft ?? { id: uid(), entries: {} }) }); },
+  saveHand(_, next) {
+    const s = ui.sheet, g = db.flip, id = s.sub;
+    editEntry();
+    g.draft = clone(s.round);
+    const following = next && nextPlayer(g, id);
+    commitDraft(g);
+    save('flip');
+    if (!following) return closeSheet();
+    delete s.text;
+    s.sub = following.id;
+    render();
+  },
+  nextHand() { ACTIONS.saveHand('', true); },
+  closeRound() {
+    const g = ui.tab === 'flip' ? db.flip : store().game, missing = missingPlayers(g);
+    menu([[t('Finish round %lld', g.rounds.length + 1), 'check', () => {
+      for (const p of missing) if (g.draft.entries) g.draft.entries[p.id] = newEntry(); else g.draft.points[p.id] = 0;
+      commitDraft(g); save(ui.tab); render();
+    }]], t('%@: not scored yet', names(missing)), t('Missing scores count as 0 points.'));
+  },
   editFlip(v) { openSheet({ type: 'flip', round: clone(db.flip.rounds.find(r => r.id === v)) }); },
   saveFlip() { upsert(db.flip.rounds, ui.sheet.round); save('flip'); closeSheet(); },
   deleteFlip() {
@@ -748,7 +898,7 @@ const ACTIONS = {
   finishGame() {
     const s = store();
     menu([[t('Finish Game'), 'flag', () => { finishGame(s); save(ui.tab); render(); scrollTo(0, 0); }]],
-      t('Finish this game after %lld rounds?', s.game.rounds.length), t('The result is saved in the evening statistics.'));
+      t('Finish this game after %lld rounds?', s.game.rounds.length), t('The result is saved in the evening statistics.') + (s.game.draft ? ' ' + t('The round in progress is not counted.') : ''));
   },
   scoreStats() { openSheet({ type: 'stats' }); },
   openEvening(v) { (ui.nav[ui.tab] ??= []).push({ evening: v }); render(); },
@@ -760,25 +910,41 @@ const ACTIONS = {
     if (ui.sheet) ui.sheet.sub = game; else (ui.nav[ui.tab] ??= []).push({ evening, game });
     render();
   },
-  newScoreRound() {
-    openSheet({ type: 'score', id: uid(), texts: {}, places: {} });
-    $('#sheet input.points')?.focus();
+  scoreOne(v) {
+    openSheet({ type: 'one', player: v, text: String(store().game.draft?.points[v] ?? '') });
+    $('#one')?.focus();
+  },
+  saveOne(_, next) {
+    const s = ui.sheet, g = store().game, n = parsePoints(s.text);
+    if (n === null) return;
+    g.draft ??= { id: uid(), points: {} };
+    g.draft.points[s.player] = n;
+    const following = next && nextPlayer(g, s.player);
+    commitDraft(g);
+    save(ui.tab);
+    if (following) ACTIONS.scoreOne(following.id); else closeSheet();
+  },
+  nextOne() { ACTIONS.saveOne('', true); },
+  setPlace(v) {
+    const g = store().game, points = (g.draft ??= { id: uid(), points: {} }).points;
+    points[ui.sheet.player] = Number(v);
+    fillLastPlace(g.players, points);
+    commitDraft(g);
+    save(ui.tab); closeSheet();
   },
   editScore(v) {
     const r = store().game.rounds.find(x => x.id === v);
     openSheet({ type: 'score', id: v, places: { ...r.points }, texts: Object.fromEntries(Object.entries(r.points).map(([k, n]) => [k, String(n)])) });
   },
   place(v) {
-    const [id, n] = v.split(':'), places = ui.sheet.places, players = store().game.players;
-    places[id] = Number(n);
-    // Bleibt nur ein Spieler ohne Platz übrig, bekommt er den letzten freien.
-    const missing = players.filter(p => places[p.id] == null), free = range(1, players.length).filter(x => !Object.values(places).includes(x));
-    if (missing.length === 1 && free.length === 1) places[missing[0].id] = free[0];
+    const [id, n] = v.split(':');
+    ui.sheet.places[id] = Number(n);
+    fillLastPlace(store().game.players, ui.sheet.places);
     render();
   },
   sign(v) {
     const flip = text => /^\s*[-−–]/.test(text) ? text.replace(/^\s*[-−–]/, '') : '-' + text.trim().replace(/^\+/, '');
-    const input = v === 'manual' ? $('#manual') : document.getElementById('p-' + v);
+    const input = v === 'manual' || v === 'one' ? $('#' + v) : document.getElementById('p-' + v);
     input.value = flip(input.value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.focus();
@@ -802,11 +968,11 @@ const ACTIONS = {
     if (names.length < 2) return;
     rememberNames(names);
     matOwners = [];
-    db.jule = newJuleSession(names, ui.mats, ui.variant);
+    db.jule = { ...newJuleSession(names, ui.mats, ui.variant), startedAt: Date.now() };
     resetDraft('jule'); save('jule'); render(); scrollTo(0, 0);
   },
   juleMenu() {
-    menu([[t('Sound'), 'speaker', () => { ui.nav.settings = ['sound']; ui.tab = 'settings'; render(); }],
+    menu([[t('Beer mat design'), 'mug', ACTIONS.openDesign], [t('Sound'), 'speaker', () => { ui.nav.settings = ['sound']; ui.tab = 'settings'; render(); }],
       [t('Restart current game'), 'redo', () => changeJule(Jule.next)],
       [t('New Evening'), 'moon', () => confirmThen(t('Start a new evening? All games and the statistics will be deleted.'), t('New Evening'),
         () => { db.jule = null; matOwners = []; save('jule'); render(); }), true]]);
@@ -881,6 +1047,9 @@ const ACTIONS = {
     justGiven = null;
   },
 
+  openDesign() { openSheet({ type: 'design' }); },
+  matDesign(v) { setSetting(...v.split(':')); },
+
   // Ton
   soundSettings() { ui.nav.settings = ['sound']; render(); },
   sound(v) { setSetting('sound', v); },
@@ -907,6 +1076,12 @@ const INPUTS = {
     ui.sheet.texts[v] = e.value;
     e.classList.toggle('bad', parsePoints(e.value) === null);
     $('#save').disabled = !scoreRoundValid(ui.sheet);
+  },
+  one(e) {
+    ui.sheet.text = e.value;
+    const bad = parsePoints(e.value) === null;
+    e.classList.toggle('bad', bad);
+    $('#save').disabled = $('#next').disabled = bad;
   },
   manualText(e) {
     const n = parsePoints(e.value);
@@ -936,6 +1111,7 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || !e.target.matches('input[data-i]:not([type=checkbox])')) return;
   e.preventDefault();
+  if (e.target.id === 'one') return ACTIONS.nextOne();
   const all = [...document.querySelectorAll(`input[data-i="${e.target.dataset.i}"]`)], next = all[all.indexOf(e.target) + 1];
   if (next) { next.focus(); next.select(); } else e.target.blur();
 });
@@ -951,7 +1127,8 @@ addEventListener('storage', e => {
 
 // ---------- Start ----------
 loadData();
-if (ui.sheet && !(ui.tab === 'highest' || ui.tab === 'lowest' ? ui.sheet.type === 'stats' ? store().evening : store().game : db[ui.tab])) ui.sheet = null;
+if (ui.sheet && !(ui.sheet.type in SHEETS)) ui.sheet = null;
+if (ui.sheet && !(ui.tab === 'highest' || ui.tab === 'lowest' ? ui.sheet.type === 'stats' ? store().evening : ui.sheet.type === 'design' || store().game : db[ui.tab])) ui.sheet = null;
 if (db.jule) matOwners = reassignMats([], db.jule);
 render();
 Sound.load();
