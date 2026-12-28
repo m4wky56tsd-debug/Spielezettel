@@ -139,6 +139,24 @@ function eveningLeaders(evening) {
   return best ? players.filter(p => winsOf(evening, p.id) === best) : [];
 }
 
+// ---------- Quando ----------
+// Handsumme zählt als Punkte, die niedrigste bekommt 0. Wer klopft und nicht
+// allein die niedrigste Summe hat, bekommt seine Summe plus 5 Strafpunkte.
+const KNOCK_PENALTY = 5;
+const quandoHand = entry => entry?.manual ?? sum(entry?.cards ?? []);
+function quandoRoundScores(game, round) {
+  const hands = game.players.map(p => quandoHand(round.entries[p.id])), low = Math.min(...hands);
+  const alone = hands.filter(h => h === low).length === 1;
+  return Object.fromEntries(game.players.map((p, i) => [p.id,
+    p.id === round.knocker && !(alone && hands[i] === low) ? hands[i] + KNOCK_PENALTY : hands[i] === low ? 0 : hands[i]]));
+}
+const quandoTotal = (game, id) => sum(game.rounds.map(r => quandoRoundScores(game, r)[id]));
+const quandoFinished = game => game.players.some(p => quandoTotal(game, p.id) >= game.target);
+function quandoLeaders(game) {
+  const best = Math.min(...game.players.map(p => quandoTotal(game, p.id)));
+  return game.players.filter(p => quandoTotal(game, p.id) === best);
+}
+
 // ---------- Jule / Schocken ----------
 const VARIANTS = [
   { id: 'jule', title: 'Jule', subtitle: '4-2-1 is the Jule (7 beer mats), 1-1-x is Max' },

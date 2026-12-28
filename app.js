@@ -9,13 +9,14 @@ const read = (key, fallback, area = 'localStorage') => {
 const write = (key, value, area = 'localStorage') => {
   try { window[area].setItem('notizblock.' + key, JSON.stringify(value)); } catch { /* privater Modus: läuft ohne Speichern */ }
 };
-const DATA_KEYS = ['settings', 'names', 'flip', 'jule', 'highest', 'lowest'];
+const DATA_KEYS = ['settings', 'names', 'flip', 'quando', 'jule', 'highest', 'lowest'];
 let db;
 function loadData() {
   db = {
     settings: { ...DEFAULT_SETTINGS, ...read('settings', {}) },
     names: read('names', []),
     flip: read('flip', null),
+    quando: read('quando', null),
     jule: read('jule', null),
     highest: read('highest', { game: null, evening: null, archive: [] }),
     lowest: read('lowest', { game: null, evening: null, archive: [] }),
@@ -26,10 +27,11 @@ const save = (...keys) => keys.forEach(k => write(k, db[k]));
 const emptyDraft = () => [{ id: uid(), name: '' }, { id: uid(), name: '' }];
 // ui: alles Flüchtige. Bleibt in sessionStorage, damit ein Neuladen keine Eingaben verwirft.
 let ui = {
-  tab: 'flip', nav: {}, sheet: null, edition: 'original', target: 200, variant: 'jule', mats: 15,
-  draft: { flip: emptyDraft(), jule: emptyDraft(), highest: emptyDraft(), lowest: emptyDraft() },
+  tab: 'home', game: null, nav: {}, sheet: null, edition: 'original', target: 200, quandoTarget: 50, quandoManual: false, variant: 'jule', mats: 15,
+  draft: { flip: emptyDraft(), quando: emptyDraft(), jule: emptyDraft(), highest: emptyDraft(), lowest: emptyDraft() },
   ...read('ui', {}, 'sessionStorage'),
 };
+ui.draft.quando ??= emptyDraft();
 const saveUI = () => write('ui', ui, 'sessionStorage');
 
 // ---------- Bausteine ----------
@@ -67,6 +69,8 @@ const ICONS = {
   note: '<path d="M9 18V5l10-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>',
   mug: '<path d="M5 6h11v14H5zM16 9h2.500a1.500 1.500 0 0 1 1.500 1.500v4a1.500 1.500 0 0 1-1.500 1.500H16"/>',
   chat: '<path d="M4 20l1.300-4A8 8 0 1 1 8.300 18.800zM9 9c0 3.500 2.500 6 6 6"/>',
+  grid: '<rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>',
   bolt: '<path d="M13 2.5 5 13.500h6l-1 8 8-11.500h-6z"/>',
   heartBroken: '<path d="M12 20.500C5 16 3 12.500 3 9a4.500 4.500 0 0 1 8-2.800L9.500 10l4 2.500-1.500 8zM12 20.500c7-4.500 9-8 9-11.500a4.500 4.500 0 0 0-7.500-3.300"/>',
   skull: '<path d="M8 17.500C5.500 16 4 13.500 4 11a8 8 0 0 1 16 0c0 2.500-1.500 5-4 6.500V21H8zM12 14.500v1.500M10.500 18.500V21M13.500 18.500V21"/><path d="M9 11h0M15 11h0" stroke-width="4"/>',
@@ -108,8 +112,8 @@ const date = (value, options) => esc(new Date(value).toLocaleString(lang, option
 
 // aside: zweite Spalte auf iPad und Mac, auf dem Handy steht sie darunter
 const page = ({ title, left = '', right = '', body, aside = '', foot = '', cls = '' }) => ({
-  html: `<header class="top"><div class="bar">${left}<h1>${title}</h1>${right}</div></header><div class="content ${cls}"><div class="col">${body}</div>${aside ? `<div class="col">${aside}</div>` : ""}</div>${foot}`,
-  wide: !!aside,
+  html: `<header class="top"><div class="bar">${left || (GAMES[ui.tab] ? roundBtn('home', 'left', T('Games')) : '')}<h1>${title}</h1>${right}</div></header><div class="content ${cls}"><div class="col">${body}</div>${aside ? `<div class="col">${aside}</div>` : ""}</div>${foot}`,
+  wide: !!aside || cls === 'home',
   fab: !!foot,
 });
 const backBtn = () => roundBtn('back', 'left', T('Back'));
@@ -183,6 +187,12 @@ function flipShareText(g) {
   return [`🃏 *${t(editionOf(g.edition).title)}* – ${day(Date.now())}`,
     flipFinished(g) ? `🏆 ${names(flipLeaders(g))}` : t('Score after %lld rounds', g.rounds.length), '',
     ...rows.map(x => `${1 + rows.filter(y => y.total > x.total).length}. ${x.p.name}: ${x.total}`)].join('\n');
+}
+function quandoShareText(g) {
+  const rows = g.players.map(p => ({ p, total: quandoTotal(g, p.id) })).sort((a, b) => a.total - b.total);
+  return [`🎴 *Quando* – ${day(Date.now())}`,
+    quandoFinished(g) ? `🏆 ${names(quandoLeaders(g))}` : t('Score after %lld rounds', g.rounds.length), '',
+    ...rows.map(x => `${1 + rows.filter(y => y.total < x.total).length}. ${x.p.name}: ${x.total}`)].join('\n');
 }
 function eveningShareText(e) {
   const mode = e.games[0].game.mode, leaders = eveningLeaders(e), wins = p => winsOf(e, p.id);
@@ -310,6 +320,103 @@ function handEditor(s, g, p, entry) {
 }
 
 // ---------- Höchste / niedrigste Punktzahl ----------
+// ---------- Startseite ----------
+const leads = players => t(players.length > 1 ? '%@ lead' : '%@ leads', names(players));
+const running = (n, leaders) => t('Round %lld', n + 1) + (n ? ' · ' + leads(leaders) : '');
+const scoreStatus = s => s.game ? running(s.game.rounds.length, standings(s.game).filter(x => x.place === 1).map(x => x.player))
+  : s.evening?.games.length ? t('%lld games this evening', s.evening.games.length) : '';
+const flipStatus = (g, finished, leaders) => !g ? '' : finished(g) ? t('Finished: %@ won', names(leaders(g))) : running(g.rounds.length, leaders(g));
+/** status: Text zum laufenden Spiel, leer ohne Spiel */
+const GAMES = {
+  flip: { icon: 'cards', title: 'Flip 7', color: '#0F7788', sub: 'Collect number cards without a duplicate', status: () => flipStatus(db.flip, flipFinished, flipLeaders) },
+  quando: { icon: 'clock', title: 'Quando', color: '#7A3DB8', sub: 'Few cards, low numbers – and knock in time', status: () => flipStatus(db.quando, quandoFinished, quandoLeaders) },
+  jule: { icon: 'dice', title: 'Jule / Schocken', short: 'Jule', color: '#B0580F', sub: 'Dice game with beer mats and rounds of beer', status: () => {
+    const s = db.jule;
+    return s ? t({ firstHalf: 'First Half', secondHalf: 'Second Half', finale: 'Finale', finished: 'Game finished' }[s.game.phase]) + ' · ' + t('%lld games played', Jule.played(s)) : '';
+  } },
+  highest: { icon: 'up', title: 'Highest Score', short: 'Highest', color: '#23803A', sub: 'The player with the most points is in first place.', status: () => scoreStatus(db.highest) },
+  lowest: { icon: 'down', title: 'Lowest Score', short: 'Lowest', color: '#2263BD', sub: 'The player with the fewest points is in first place.', status: () => scoreStatus(db.lowest) },
+};
+function homePage() {
+  return page({
+    title: T('What shall we play?'), cls: 'home',
+    body: `<div class="games">${Object.entries(GAMES).map(([id, g]) => {
+      const status = g.status();
+      return button('tab', id, 'card row game', `<span class="game-icon" style="background:${g.color}">${icon(g.icon)}</span>
+        <span class="grow"><span class="b game-title">${T(g.title)}</span><span class="sub name">${status ? '' : T(g.sub)}${status ? `<span class="b c-accent">${esc(status)}</span>` : ''}</span></span>${icon('right', 'muted')}`);
+    }).join('')}</div>`,
+  });
+}
+
+// ---------- Quando ----------
+const newQuandoEntry = () => ({ cards: [], manual: ui.quandoManual ? 0 : null });
+const parseHand = text => { const n = parsePoints(text); return n === null || n < 0 ? null : n; };
+function quandoPage() {
+  const g = db.quando;
+  if (!g) return page({
+    title: T('New Quando Game'),
+    body: group(T('End of game'), stepper('quandoTarget', T('%lld points', ui.quandoTarget), ui.quandoTarget, 20, 200),
+      T('The game ends as soon as someone reaches this score. The fewest points win. Tip for two players: 40.'))
+      + group(T('Scoring'), `<div class="pad small">${T('Everyone enters the sum of their hand. The lowest sum scores 0. Whoever knocked without having the lowest sum alone gets 5 penalty points on top.')}</div>`),
+    aside: playersSection() + startBtn('startQuando'),
+  });
+  const totals = Object.fromEntries(g.players.map(p => [p.id, quandoTotal(g, p.id)]));
+  const leaders = quandoLeaders(g), done = quandoFinished(g), n = g.rounds.length;
+  const winner = done ? `<section class="card winner group">${icon('trophy', 'c-yellow')}
+      <p class="big name">${nameList(leaders)}</p><p class="muted">${T(leaders.length > 1 ? 'share the win!' : 'wins the game!')}</p>
+      ${button('quandoRematch', '', 'main-btn auto', T('Rematch'))}</section>` : '';
+  const scores = [...g.players].sort((a, b) => totals[a.id] - totals[b.id]).map(p => {
+    const total = totals[p.id], e = g.draft?.entries[p.id];
+    const html = `<span class="row">${n && leaders.includes(p) ? icon('crown', 'c-yellow') : ''}<span class="grow b name">${esc(p.name)}</span>
+        ${done ? '' : e ? `<span class="chip on num">${icon('check')}${T('Hand %lld', quandoHand(e))}</span>` : openChip(null)}<span class="big num">${total}</span></span>
+      <span class="progress"><i style="width:${Math.min(100, total / g.target * 100)}%;${total >= g.target ? 'background:var(--red)' : ''}"></i></span>`;
+    return done ? `<div class="pad" data-flip="${p.id}">${html}</div>` : button('quandoHand', p.id, 'pad', html, `data-flip="${p.id}"`);
+  }).join('');
+  const rounds = g.rounds.map((r, i) => {
+    const points = quandoRoundScores(g, r);
+    return button('editQuando', r.id, 'pad', `<span class="row"><span class="grow b">${T('Round %lld', i + 1)}</span>${icon('pencil', 'muted')}</span>` + g.players.map(p =>
+      `<span class="row small muted"><span class="grow name">${esc(p.name)}${p.id === r.knocker ? ` · ${T('knocked')}` : ''}</span><span class="num">${points[p.id]}</span></span>`).join(''));
+  }).reverse().join('');
+  return page({
+    title: 'Quando',
+    left: roundBtn('quandoMenu', 'more', T('Game')),
+    body: winner + (done ? '' : tapHint(n + 1, g)) + group(T('Scores'), scores, T('Ends at %lld points – the fewest points win.', g.target)),
+    aside: n ? group(T('Rounds'), rounds) + shareLink(quandoShareText(g)) : noRounds(),
+    foot: g.draft && !missingPlayers(g).length ? fab('askKnocker', 'check', T('Finish round %lld', n + 1)) : '',
+  });
+}
+function quandoSheet(s) {
+  const g = db.quando;
+  if (s.sub) return quandoEditor(s, g, g.players.find(p => p.id === s.sub));
+  const points = quandoRoundScores(g, s.round);
+  return sheetPage({
+    title: T('Edit Round'), left: cancelBtn(), right: saveBtn('saveQuando'),
+    body: group(T('Players'), g.players.map(p => button('hand', p.id, '',
+      `<span class="grow"><span class="b name">${esc(p.name)}</span><span class="sub">${T('Hand %lld', quandoHand(s.round.entries[p.id]))}</span></span><span class="big num" style="font-size:22px">${points[p.id]}</span>${icon('right', 'muted')}`)).join(''))
+      + group(T('Who knocked?'), [...g.players.map(p => [p.id, esc(p.name)]), ['', T('Nobody (only zeros in hand)')]].map(([id, label]) =>
+        button('knocker', id, '', `<span class="grow name">${label}</span>${(s.round.knocker ?? '') === id ? icon('check', 'c-accent') : ''}`, pressed((s.round.knocker ?? '') === id))).join(''))
+      + group('', button('deleteQuando', '', 'del', T('Delete Round'))),
+  });
+}
+function quandoEditor(s, g, p) {
+  const e = s.round.entries[p.id] ?? newQuandoEntry(), manual = e.manual !== null, bad = manual && parseHand(s.text ?? String(e.manual)) === null;
+  const card = (action, value, n, attrs) => button(action, value, 'pcard q num', `<span class="fig l${String(n).length}">${n}</span><span class="word">${CARD_WORDS[lang][n]}</span>`, `style="--n:${CARD_COLORS[n]}" ${attrs}`);
+  let body = group('', `<div class="pad center"><div class="huge num" id="score">${quandoHand(e)}</div><p class="muted">${T('Sum of the hand')}</p></div>
+    <div class="pad">${seg('quandoManual', [['0', T('Cards')], ['1', T('Type Score')]], manual ? '1' : '0')}</div>`);
+  if (manual) body += group(T('Sum of the hand'), `<div><input class="points wide num ${bad ? 'bad' : ''}" id="hand" data-i="quandoText" value="${esc(s.text ?? (e.manual || ''))}" placeholder="0" inputmode="numeric" autocomplete="off" enterkeyhint="next" aria-label="${T('Sum of the hand')}"></div>`);
+  else {
+    body += group(T('Cards in hand'), `<div class="pad"><div class="cards">${range(0, 10).map(n => {
+      const count = e.cards.filter(c => c === n).length;
+      return card('quandoCard', n, n, `aria-label="${T('Card %@', n)}, ${count}×" data-n="${count}×" ${pressed(count)} ${count >= 10 ? 'disabled' : ''}`);
+    }).join('')}</div></div>`, T('Each tap adds one card. Without cards the hand counts 0.'));
+    if (e.cards.length) body += group(T('Chosen – tap to remove'), `<div class="pad"><div class="flow">${[...e.cards].sort((a, b) => a - b).map(n =>
+      button('quandoRemove', n, 'chip num', `${n}${icon('x')}`, `aria-label="${T('Remove %@', n)}"`)).join('')}</div></div>`);
+  }
+  return s.quick
+    ? sheetPage({ title: esc(p.name), left: cancelBtn(), right: saveBtn('saveHandQ', !bad), body: body + nextBtn('nextHandQ', { ...g, draft: s.round }, p.id) })
+    : sheetPage({ title: esc(p.name), left: button('sheetBack', '', 'back', icon('left') + T('Back')), body });
+}
+
 const MODES = {
   highest: { title: 'Highest Score', sub: 'The player with the most points is in first place.', icon: 'up' },
   lowest: { title: 'Lowest Score', sub: 'The player with the fewest points is in first place.', icon: 'down' },
@@ -727,9 +834,10 @@ function soundSettings() {
 }
 
 // ---------- Zeichnen ----------
-const TABS = [['flip', 'cards', 'Flip 7'], ['jule', 'dice', 'Jule'], ['highest', 'up', 'Highest'], ['lowest', 'down', 'Lowest'], ['settings', 'gear', 'Settings']];
-const PAGES = { flip: flipPage, jule: julePage, highest: () => scorePage('highest'), lowest: () => scorePage('lowest'), settings: settingsPage };
-const SHEETS = { flip: flipSheet, score: scoreSheet, one: oneSheet, design: designSheet, halfIcon: halfIconSheet, stats: statsSheet, juleRound: juleRoundSheet, quick: quickSheet, juleStats: juleStatsSheet };
+// Startseite, zuletzt geöffnetes Spiel, Einstellungen
+const tabs = () => [['home', 'grid', 'Games'], ...(ui.game ? [[ui.game, GAMES[ui.game].icon, GAMES[ui.game].short ?? GAMES[ui.game].title]] : []), ['settings', 'gear', 'Settings']];
+const PAGES = { home: homePage, flip: flipPage, quando: quandoPage, jule: julePage, highest: () => scorePage('highest'), lowest: () => scorePage('lowest'), settings: settingsPage };
+const SHEETS = { flip: flipSheet, quando: quandoSheet, score: scoreSheet, one: oneSheet, design: designSheet, halfIcon: halfIconSheet, stats: statsSheet, juleRound: juleRoundSheet, quick: quickSheet, juleStats: juleStatsSheet };
 
 // Zeilen einer Liste zählen relativ zu ihrer Liste, damit sie beim Verschieben nicht abgeschnitten werden.
 const spot = e => {
@@ -765,6 +873,7 @@ function render() {
     : active?.dataset?.a ? `[data-a="${active.dataset.a}"][data-v="${CSS.escape(active.dataset.v)}"]` : null;
   const caret = active?.matches?.('input[data-i]:not([type=checkbox])') ? active.selectionStart : null;
 
+  if (GAMES[ui.tab]) ui.game = ui.tab;
   const key = ui.tab + JSON.stringify(ui.nav[ui.tab] ?? []), same = key === shown;
   if (!same) scrolls[shown] = scrollY;
   const before = same ? rects() : new Map();
@@ -772,7 +881,7 @@ function render() {
   el.innerHTML = p.html;
   el.classList.toggle('has-fab', p.fab);
   el.classList.toggle('wide', p.wide);
-  $('#tabs').innerHTML = `<div class="brand">${icon('dice')}<span>Spiele Notizblock</span></div>` + TABS.map(([id, i, label]) => button('tab', id, '', `${icon(i)}<span>${T(label)}</span>`, id === ui.tab ? 'aria-current="page"' : '')).join('');
+  $('#tabs').innerHTML = `<div class="brand">${icon('dice')}<span>Spiele Notizblock</span></div>` + tabs().map(([id, i, label]) => button('tab', id, '', `${icon(i)}<span>${T(label)}</span>`, id === ui.tab ? 'aria-current="page"' : '')).join('');
   if (same) fly(before); else scrollTo(0, scrolls[key] ?? 0);
   shown = key;
 
@@ -820,6 +929,7 @@ const upsert = (rounds, round) => {
   if (i < 0) rounds.push(round); else rounds[i] = round;
 };
 const editEntry = () => ui.sheet.round.entries[ui.sheet.sub] ??= newEntry();
+const editQuandoEntry = () => ui.sheet.round.entries[ui.sheet.sub] ??= newQuandoEntry();
 const flipIn = (array, value) => { const i = array.indexOf(value); if (i < 0) array.push(value); else array.splice(i, 1); };
 /** Bleibt nur ein Spieler ohne Platz übrig, bekommt er den letzten freien. */
 function fillLastPlace(players, places) {
@@ -838,6 +948,7 @@ const resetDraft = tab => { ui.draft[tab] = emptyDraft(); };
 
 const ACTIONS = {
   tab(v) { if (v === ui.tab) { ui.nav[v] = []; scrollTo({ top: 0, behavior: 'smooth' }); } ui.tab = v; render(); },
+  home() { ui.tab = 'home'; render(); },
   back() { ui.nav[ui.tab].pop(); render(); },
   closeSheet,
   sheetBack() { delete ui.sheet.sub; delete ui.sheet.text; render(); },
@@ -915,6 +1026,60 @@ const ACTIONS = {
     else flipIn(h[set], n);
     if (!h.numbers.includes(13)) h.secondThirteen = false;
     render();
+  },
+
+  // Quando
+  quandoTarget(v) { ui.quandoTarget = Math.min(200, Math.max(20, ui.quandoTarget + v * 5)); render(); },
+  startQuando() {
+    const names = validNames('quando');
+    if (names.length < 2) return;
+    rememberNames(names);
+    db.quando = { target: ui.quandoTarget, players: makePlayers(names), rounds: [] };
+    resetDraft('quando'); save('quando'); render(); scrollTo(0, 0);
+  },
+  quandoMenu() {
+    menu([[t('Rematch (same players)'), 'redo', ACTIONS.quandoRematch],
+      [t('New Game'), 'plus', () => confirmThen(t('Start a new game? The current scores will be lost.'), t('New Game'), () => { db.quando = null; save('quando'); render(); }), true]]);
+  },
+  quandoRematch() { db.quando.rounds = []; db.quando.draft = null; save('quando'); render(); },
+  quandoHand(v) {
+    openSheet({ type: 'quando', quick: true, sub: v, round: clone(db.quando.draft ?? { id: uid(), entries: {}, knocker: null }) });
+    $('#hand')?.focus();
+  },
+  editQuando(v) { openSheet({ type: 'quando', round: clone(db.quando.rounds.find(r => r.id === v)) }); },
+  knocker(v) { ui.sheet.round.knocker = v || null; render(); },
+  quandoManual(v) {
+    const e = editQuandoEntry(), on = v === '1';
+    delete ui.sheet.text;
+    ui.quandoManual = on;
+    e.manual = on ? e.manual ?? sum(e.cards) : null;
+    render();
+    $('#hand')?.focus();
+  },
+  quandoCard(v) { editQuandoEntry().cards.push(Number(v)); render(); },
+  quandoRemove(v) { const c = editQuandoEntry().cards; c.splice(c.indexOf(Number(v)), 1); render(); },
+  saveHandQ(_, next) {
+    const s = ui.sheet, g = db.quando, id = s.sub;
+    if (s.text !== undefined && parseHand(s.text) === null) return;
+    editQuandoEntry();
+    g.draft = clone(s.round);
+    save('quando');
+    const following = next && nextPlayer(g, id);
+    if (following) return ACTIONS.quandoHand(following.id);
+    closeSheet();
+    if (!missingPlayers(g).length) ACTIONS.askKnocker();
+  },
+  nextHandQ() { ACTIONS.saveHandQ('', true); },
+  /** Erst mit der Antwort steht die Wertung fest; „Abbrechen“ lässt die Runde offen. */
+  askKnocker() {
+    const g = db.quando, finish = id => { g.draft.knocker = id; commitDraft(g); save('quando'); render(); };
+    menu([...g.players.map(p => [`${p.name} (${quandoHand(g.draft.entries[p.id])})`, 'person', () => finish(p.id)]),
+      [t('Nobody (only zeros in hand)'), '', () => finish(null)]], t('Who knocked?'), t('5 penalty points if someone else has as few or fewer points.'));
+  },
+  saveQuando() { upsert(db.quando.rounds, ui.sheet.round); save('quando'); closeSheet(); },
+  deleteQuando() {
+    const id = ui.sheet.round.id;
+    confirmThen(t('Delete this round?'), t('Delete Round'), () => { db.quando.rounds = db.quando.rounds.filter(r => r.id !== id); save('quando'); closeSheet(); });
   },
 
   // Punktespiele
@@ -1140,6 +1305,13 @@ const INPUTS = {
     e.classList.toggle('bad', n === null);
     if (n !== null) $('#score').textContent = editEntry().manual = n;
   },
+  quandoText(e) {
+    const n = parseHand(e.value);
+    ui.sheet.text = e.value;
+    e.classList.toggle('bad', n === null);
+    for (const b of [$('#save'), $('#next')]) if (b) b.disabled = n === null;
+    if (n !== null) $('#score').textContent = editQuandoEntry().manual = n;
+  },
   busted(e) { editEntry().hand.busted = e.checked; render(); },
   second13(e) { editEntry().hand.secondThirteen = e.checked; render(); },
   giftCard(e) { editEntry().hand.giftCard = e.checked; render(); },
@@ -1163,6 +1335,7 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || !e.target.matches('input[data-i]:not([type=checkbox])')) return;
   e.preventDefault();
   if (e.target.id === 'one') return ACTIONS.nextOne();
+  if (e.target.id === 'hand' && ui.sheet.quick) return ACTIONS.nextHandQ();
   const all = [...document.querySelectorAll(`input[data-i="${e.target.dataset.i}"]`)], next = all[all.indexOf(e.target) + 1];
   if (next) { next.focus(); next.select(); } else e.target.blur();
 });
