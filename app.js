@@ -55,6 +55,7 @@ const ICONS = {
   redo: '<path d="M4.500 12a7.500 7.500 0 1 0 2.500-5.600L4.500 9M4.500 4.500V9H9"/>',
   chart: '<path d="M5 20v-7M12 20V5M19 20V9" stroke-width="4"/>',
   flag: '<path d="M6 21V4h12l-2.500 4L18 12H6"/>',
+  book: '<path d="M12 6.500C10 5 7 4.500 3.500 5v13c3.500-.500 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500v13"/>',
   moon: '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
   person: '<circle cx="12" cy="8" r="4"/><path d="M4 20c.800-4 4-6 8-6s7.200 2 8 6"/>',
@@ -260,7 +261,7 @@ const CARD_WORDS = {
 function flipPage() {
   const g = db.flip;
   if (!g) return page({
-    title: T('New Flip 7 Game'),
+    title: T('New Flip 7 Game'), right: rulesBtn(),
     body: group(T('Edition'), choice('edition', EDITIONS, ui.edition))
       + group(T('Winning score'), stepper('target', T('%lld points', ui.target), ui.target, 50, 1000)),
     aside: playersSection() + startBtn('startFlip'),
@@ -418,7 +419,7 @@ const parseHand = text => { const n = parsePoints(text); return n === null || n 
 function quandoPage() {
   const g = db.quando;
   if (!g) return page({
-    title: T('New Quando Game'),
+    title: T('New Quando Game'), right: rulesBtn(),
     body: group(T('End of game'), stepper('quandoTarget', T('%lld points', ui.quandoTarget), ui.quandoTarget, 20, 200),
       T('The game ends as soon as someone reaches this score. The fewest points win. Tip for two players: 40.'))
       + group(T('Scoring'), `<div class="pad small">${T('Everyone enters the sum of their hand. The lowest sum scores 0. Whoever knocked without having the lowest sum alone gets 5 penalty points on top.')}</div>`),
@@ -718,7 +719,7 @@ const towerHeight = () => 38 + Math.max(0, matsOf('pot').length - 1) * 4;
 function julePage() {
   const s = db.jule;
   if (!s) return page({
-    title: T('New Jule Game'),
+    title: T('New Jule Game'), right: rulesBtn(),
     body: group(T('Rules'), choice('variant', VARIANTS, ui.variant) + stepper('mats', T('Beer mats: %lld', ui.mats), ui.mats, 7, 30)),
     aside: playersSection() + startBtn('startJule'),
   });
@@ -1008,16 +1009,35 @@ function renderSheet() {
 }
 const openSheet = sheet => { ui.sheet = sheet; render(); };
 
-/** Aktionsmenü oder Rückfrage. items: [Beschriftung, Icon, Funktion, rot?] */
+/** Aktionsmenü oder Rückfrage. items: [Beschriftung, Icon, Funktion oder Webadresse, rot?] */
 function menu(items, title = '', message = '') {
   const box = $('#menu');
   box.innerHTML = (title ? `<header><b>${esc(title)}</b>${message ? `<p>${esc(message)}</p>` : ''}</header>` : '')
-    + items.map(([label, i, , red]) => `<button type="button" class="${red ? 'del' : ''}">${i ? icon(i) : ''}<span class="name">${esc(label)}</span></button>`).join('')
+    + items.map(([label, i, action, red]) => {
+      const inner = `${i ? icon(i) : ''}<span class="name">${esc(label)}</span>`;
+      return typeof action === 'string' ? `<a class="item" href="${esc(action)}" target="_blank" rel="noopener">${inner}</a>` : `<button type="button" class="item ${red ? 'del' : ''}">${inner}</button>`;
+    }).join('')
     + `<button type="button" class="cancel">${T('Cancel')}</button>`;
-  [...box.querySelectorAll('button')].forEach((b, n) => b.onclick = () => { box.close(); items[n]?.[2](); });
+  [...box.querySelectorAll('.item, .cancel')].forEach((b, n) => b.onclick = () => { box.close(); if (typeof items[n]?.[2] === 'function') items[n][2](); });
   box.showModal();
 }
 const confirmThen = (question, label, action, message) => menu([[label, '', action, true]], question, message);
+
+// ---------- Spielregeln ----------
+// Deutsche Anleitungen der Verlage und die meistgesehenen deutschen Regelvideos (Stand Dezember 2026)
+const VOLL_FIES = ['https://www.kosmos.de/cdn/shop/files/4002051687595_Flip7_Voll_20fies_Manual_web.pdf', '6LSMGPEgyMs'];
+const RULES = {
+  original: ['https://fragkosmos.zendesk.com/hc/de/articles/19199172782364-Flip-7-Anleitung-DE-Art-Nr-685430', '9DVJ8saklbQ'],
+  flipmas: ['https://www.kosmos.de/cdn/shop/files/4002051688158_Flip7-Flipmas_Anleitung_WEB.pdf', 'w2X6qew2V8s'],
+  vengeance: VOLL_FIES, vengeanceBrutal: VOLL_FIES,
+  quando: ['https://kendigmbh.de/wp-content/uploads/2024/01/Quando_SA_D.pdf', '3kYBjMhNFlk'],
+  jule: ['https://de.wikibooks.org/wiki/W%C3%BCrfelspiele/_Schocken', 'UTr9zeqSe-0'],
+};
+const ruleItems = () => {
+  const [rules, video] = RULES[ui.tab === 'flip' ? db.flip?.edition ?? ui.edition : ui.tab];
+  return [[t('Game rules'), 'book', rules], [t('Explainer video on YouTube'), 'play', 'https://www.youtube.com/watch?v=' + video]];
+};
+const rulesBtn = () => roundBtn('rulesMenu', 'more', T('Game rules'));
 
 // ---------- Aktionen ----------
 const changeJule = change => { change(db.jule); save('jule'); render(); };
@@ -1132,8 +1152,9 @@ const ACTIONS = {
     db.flip = { edition: ui.edition, target: ui.target, players: makePlayers(names), rounds: [] };
     resetDraft('flip'); save('flip'); render(); scrollTo(0, 0);
   },
+  rulesMenu() { menu(ruleItems()); },
   flipMenu() {
-    menu([[t('Reset'), 'undo', ACTIONS.resetGame, true],
+    menu([...ruleItems(), [t('Reset'), 'undo', ACTIONS.resetGame, true],
       [t('New Game'), 'plus', () => confirmThen(t('Start a new game? The current scores will be lost.'), t('New Game'), () => { db.flip = null; save('flip'); render(); }), true]]);
   },
   flipRematch() { db.flip.rounds = []; db.flip.draft = null; delete db.flip.ended; save('flip'); render(); },
@@ -1190,7 +1211,7 @@ const ACTIONS = {
     resetDraft('quando'); save('quando'); render(); scrollTo(0, 0);
   },
   quandoMenu() {
-    menu([[t('Reset'), 'undo', ACTIONS.resetGame, true],
+    menu([...ruleItems(), [t('Reset'), 'undo', ACTIONS.resetGame, true],
       [t('New Game'), 'plus', () => confirmThen(t('Start a new game? The current scores will be lost.'), t('New Game'), () => { db.quando = null; save('quando'); render(); }), true]]);
   },
   quandoRematch() { db.quando.rounds = []; db.quando.draft = null; delete db.quando.ended; save('quando'); render(); },
@@ -1346,7 +1367,7 @@ const ACTIONS = {
     resetDraft('jule'); save('jule'); render(); scrollTo(0, 0);
   },
   juleMenu() {
-    menu([[t('Beer mat design'), 'mug', ACTIONS.openDesign], [t('Symbol for lost halves'), db.settings.halfIcon, ACTIONS.openHalfIcon], [t('Sound'), 'speaker', () => { ui.nav.settings = ['sound']; ui.tab = 'settings'; render(); }],
+    menu([...ruleItems(), [t('Beer mat design'), 'mug', ACTIONS.openDesign], [t('Symbol for lost halves'), db.settings.halfIcon, ACTIONS.openHalfIcon], [t('Sound'), 'speaker', () => { ui.nav.settings = ['sound']; ui.tab = 'settings'; render(); }],
       [t('Restart current game'), 'redo', () => changeJule(Jule.next)], [t('Reset'), 'undo', ACTIONS.resetGame, true],
       [t('New Evening'), 'moon', () => confirmThen(t('Start a new evening? All games and the statistics will be deleted.'), t('New Evening'),
         () => { db.jule = null; matOwners = []; save('jule'); render(); }), true]]);
